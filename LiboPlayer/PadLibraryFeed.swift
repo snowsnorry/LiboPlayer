@@ -7,7 +7,7 @@ struct PadLibraryFeed<Status: View>: View {
     @Binding var query: EpisodeQuery
     let openSection: (LibrarySection) -> Void
     let openShow: (Show) -> Void
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
     @ViewBuilder let status: () -> Status
 
     private enum Row: Hashable {
@@ -48,8 +48,8 @@ struct PadLibraryFeed<Status: View>: View {
                             .listRowSeparator(.hidden)
                     }
                     ForEach(results) { episode in
-                        EpisodeListRow(episode: episode, source: .latestEpisodes, openShow: openShow) {
-                            openDetails(episode)
+                        EpisodeListRow(episode: episode, source: .latestEpisodes, rows: results, openShow: openShow) {
+                            openDetails(episode, .catalog(query))
                         }
                         .background { searchMarker(.episode(episode.id)) }
                     }

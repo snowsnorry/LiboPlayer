@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 
 @available(iOS 26.0, *)
 struct MiniPlayerAccessory: View {
@@ -44,6 +45,16 @@ struct MiniPlayer: View {
             }
             .padding(.leading, inline ? 8 : 16)
             .padding(.trailing, inline ? 2 : 8)
+        } else if let first = player.queue.manual.first {
+            HStack {
+                Button { player.expanded = true } label: {
+                    Label(first.name, systemImage: "list.bullet").lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                Button { player.play(first, in: .manual) } label: {
+                    Image(systemName: "play.fill").frame(width: 44, height: 44)
+                }.accessibilityLabel("Play")
+            }.buttonStyle(.plain).padding(.horizontal, 12)
         }
     }
 }
@@ -52,30 +63,67 @@ struct PlayerSheet: View {
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var dragging: Double?
+    @State private var showingQueue = false
+
     var body: some View {
-        if let item = player.current {
-            let show = player.currentShow
-            ViewThatFits(in: .vertical) {
-                contents(item, show, large: true)
-                ScrollView { contents(item, show, large: false) }
-            }.padding(.horizontal, 28).padding(.vertical, 22)
+        ViewThatFits(in: .vertical) {
+            contents
+            ScrollView { contents.frame(minHeight: 420) }
         }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .onAppear { if player.current == nil { showingQueue = true } }
+        .onChange(of: player.current?.id) { dragging = nil }
     }
 
-    private func contents(_ item: Episode, _ show: Show?, large: Bool) -> some View {
-        VStack(alignment: .leading, spacing: large ? 22 : 12) {
+    private var contents: some View {
+        VStack(spacing: 12) {
             HStack {
                 Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }
                     .accessibilityLabel("Minimize player")
                 Spacer()
                 PlaybackSpeedMenu()
             }
-            Cover(artwork: item.artwork ?? show?.artwork, radius: 18)
-                .frame(maxHeight: large ? 360 : 190).frame(maxWidth: .infinity)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.name).font(.title2.bold())
-                Text(show?.name ?? "").foregroundStyle(.secondary)
+            if showingQueue || player.current == nil {
+                if let item = player.current {
+                    HStack(spacing: 12) {
+                        Cover(artwork: item.artwork ?? player.currentShow?.artwork, radius: 8)
+                            .frame(width: 56, height: 56)
+                        titles(item).lineLimit(2)
+                    }
+                }
+                PlayerQueueList().frame(minHeight: 88, maxHeight: .infinity)
+            } else if let item = player.current {
+                Cover(artwork: item.artwork ?? player.currentShow?.artwork, radius: 18)
+                    .frame(maxHeight: 360).frame(maxWidth: .infinity, maxHeight: .infinity)
+                titles(item)
             }
+            transport
+                .disabled(player.current == nil)
+            HStack {
+                AudioRoutePicker().frame(width: 52, height: 44).frame(maxWidth: .infinity)
+                Button { showingQueue.toggle() } label: {
+                    Image(systemName: showingQueue ? "list.bullet.circle.fill" : "list.bullet")
+                        .font(.title2).frame(width: 52, height: 44)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Queue")
+                .accessibilityAddTraits(showingQueue ? .isSelected : [])
+                .disabled(player.current == nil)
+            }.frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private func titles(_ item: Episode) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.name).font(showingQueue ? .headline : .title2.bold())
+            if let show = player.currentShow { Text(show.name).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var transport: some View {
+        VStack(spacing: 12) {
             VStack(spacing: 0) {
                 Slider(value: Binding(get: { min(dragging ?? player.position, max(1, player.duration)) },
                                       set: { dragging = $0 }), in: 0...max(1, player.duration)) { editing in
@@ -99,8 +147,6 @@ struct PlayerSheet: View {
                     .accessibilityLabel("Skip forward 30 seconds")
             }.frame(maxWidth: .infinity).disabled(player.loading)
         }
-        .foregroundStyle(.primary)
-        .onChange(of: item.id) { dragging = nil }
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -216,5 +262,15 @@ struct PadMiniPlayer: View {
         }
         .accessibilityLabel("More")
         .accessibilityValue(Text(verbatim: episode.name))
+    }
+}
+
+
+private struct AudioRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView { AVRoutePickerView() }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {
+        view.tintColor = .label
+        view.activeTintColor = .systemPurple
     }
 }

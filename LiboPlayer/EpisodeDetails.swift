@@ -2,9 +2,11 @@ import SwiftUI
 import UIKit
 
 struct EpisodeDetails: View {
+    @Environment(PodcastPlayer.self) private var player
     @Environment(PodcastLibrary.self) private var library
     let episode: Episode
     let source: QueueSource
+    let context: EpisodeListContext?
     @State private var summary: String?
     @State private var loadingDescription = false
 
@@ -23,7 +25,7 @@ struct EpisodeDetails: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                EpisodeDetailActions(episode: episode, source: source)
+                EpisodeDetailActions(episode: episode, source: source, context: context)
                 if let summary {
                     Divider()
                     Text(summary)
@@ -37,6 +39,12 @@ struct EpisodeDetails: View {
             .padding(20)
         }
         .leadingTitle(Text("Episode"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { QueueMenuActions(episode: episode) } label: { Label("Queue", systemImage: "list.bullet") }
+                    .disabled(episode.locked || player.current?.id == episode.id)
+            }
+        }
         .task(id: episode.id) { await loadDescription() }
     }
 
@@ -82,6 +90,7 @@ private struct EpisodeDetailActions: View {
     @ScaledMetric(relativeTo: .headline) private var buttonHeight: CGFloat = 48
     let episode: Episode
     let source: QueueSource
+    let context: EpisodeListContext?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -108,7 +117,7 @@ private struct EpisodeDetailActions: View {
     }
 
     private var playbackButton: some View {
-        EpisodePlaybackButton(episode: episode, source: source, prominentHeight: max(44, buttonHeight))
+        EpisodePlaybackButton(episode: episode, source: source, following: { player.catalogContinuation(after: episode, from: source, context: context) }, prominentHeight: max(44, buttonHeight))
             .fixedSize()
     }
 

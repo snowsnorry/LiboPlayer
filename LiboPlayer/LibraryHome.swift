@@ -69,7 +69,7 @@ struct LibraryHome<ProfileButton: View>: View {
     let signIn: () -> Void
     let browseShows: () -> Void
     let profileButton: ProfileButton
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
     let openSection: (LibrarySection) -> Void
     let openShow: (Show) -> Void
 
@@ -206,8 +206,8 @@ struct LibraryHome<ProfileButton: View>: View {
                 .listRowSeparator(.hidden)
         }
         ForEach(results) { episode in
-            EpisodeListRow(episode: episode, source: .latestEpisodes, openShow: openShow) {
-                openDetails(episode)
+            EpisodeListRow(episode: episode, source: .latestEpisodes, rows: results, openShow: openShow) {
+                openDetails(episode, .catalog(query))
             }
         }
     }
@@ -360,7 +360,7 @@ struct ShowFollowButton: View {
 struct CollectionEpisodes: View {
     @Environment(PodcastLibrary.self) private var library
     let section: LibrarySection
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
     let openShow: (Show) -> Void
     @State private var query = EpisodeQuery()
 

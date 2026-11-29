@@ -13,7 +13,7 @@ struct EpisodeSearchScreen: View {
         let retry: Int
     }
 
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
 
     var body: some View {
         let session = library.session
@@ -22,8 +22,8 @@ struct EpisodeSearchScreen: View {
         List {
             if response?.request == request, case let .success(episodes) = response?.result {
                 ForEach(episodes) { episode in
-                    EpisodeListRow(episode: episode, source: .show(episode.showID), openShow: openShow) {
-                        openDetails(episode)
+                    EpisodeListRow(episode: episode, source: .search, rows: episodes, openShow: openShow) {
+                        openDetails(episode, .searchResults(episodes.map(\.offlineMetadata)))
                     }
                 }
             }

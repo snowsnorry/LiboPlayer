@@ -7,13 +7,13 @@ struct EpisodeList: View {
     @Binding var query: EpisodeQuery
     let openShow: ((Show) -> Void)?
 
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
 
     var body: some View {
         let results = query.results(in: episodes, isFinished: player.isFinished)
         List(results) { episode in
-            EpisodeListRow(episode: episode, source: source, openShow: openShow) {
-                openDetails(episode)
+            EpisodeListRow(episode: episode, source: source, rows: results, openShow: openShow) {
+                openDetails(episode, .catalog(query))
             }
         }
         .listStyle(.plain)
@@ -64,6 +64,7 @@ struct EpisodeListRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
     let source: QueueSource
+    let rows: [Episode]
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
@@ -114,7 +115,7 @@ struct EpisodeListRow: View {
         .buttonStyle(.plain)
         .accessibilityHint("Open episode details")
         .overlay(alignment: .bottomLeading) {
-            EpisodePlaybackButton(episode: episode, source: source)
+            EpisodePlaybackButton(episode: episode, source: source, following: { player.candidates(after: episode, from: source, in: rows) })
                 .padding(.leading, coverSize + spacing)
                 .padding(rowInsets)
         }
@@ -140,6 +141,8 @@ struct EpisodeListRow: View {
         .contextMenu { episodeActions }
         .swipeActions(edge: .leading) {
             EpisodePlayedButton(episode: episode).labelStyle(.iconOnly).tint(.purple)
+            PlayNextAction(episode: episode)
+                .labelStyle(.iconOnly).tint(Color(red: 0.72, green: 0.49, blue: 0.02))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             EpisodeDownloadButton(episode: episode).labelStyle(.iconOnly)
@@ -192,6 +195,7 @@ struct EpisodeMenuActions: View {
             }
         }
         Divider()
+        QueueMenuActions(episode: episode)
         EpisodePlayedButton(episode: episode)
         Divider()
         Button("Go to Episode", systemImage: "info.square", action: openDetails)
@@ -255,6 +259,7 @@ struct EpisodePlaybackButton: View {
     @Environment(PodcastPlayer.self) private var player
     let episode: Episode
     let source: QueueSource
+    var following: () -> [Episode]? = { nil }
     var prominentHeight: CGFloat? = nil
 
     var body: some View {
@@ -267,7 +272,7 @@ struct EpisodePlaybackButton: View {
         let hasDuration = duration.isFinite && duration > 0
         let hasProgress = hasDuration && position > 0 && position < duration
         let remainingTime = hasDuration ? Duration.seconds(max(1, ceil((duration - position) / 60)) * 60) : nil
-        Button { player.toggle(episode, from: source) } label: {
+        Button { player.toggle(episode, from: source, following: following()) } label: {
             HStack(spacing: 6) {
                 if loading {
                     ProgressView().controlSize(.mini)
@@ -352,6 +357,39 @@ private extension EpisodeQuery.Filter {
         case .all: "All"
         case .unplayed: "Unplayed"
         case .played: "Played"
+        }
+    }
+}
+
+private struct PlayNextAction: View {
+    @Environment(PodcastPlayer.self) private var player
+    let episode: Episode
+
+    var body: some View {
+        if !episode.locked, player.current?.id != episode.id, player.queue.manual.first?.id != episode.id {
+            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                player.enqueue(episode, first: true)
+            }
+        }
+    }
+}
+
+struct QueueMenuActions: View {
+    @Environment(PodcastPlayer.self) private var player
+    let episode: Episode
+
+    var body: some View {
+        if !episode.locked, player.current?.id != episode.id {
+            PlayNextAction(episode: episode)
+            if player.queue.manual.contains(where: { $0.id == episode.id }) {
+                Button("Remove from Queue", systemImage: "minus.circle") {
+                    player.remove(episode, from: .manual)
+                }
+            } else if !player.queue.manual.isEmpty {
+                Button("Add to Queue", systemImage: "text.append") {
+                    player.enqueue(episode, first: false)
+                }
+            }
         }
     }
 }

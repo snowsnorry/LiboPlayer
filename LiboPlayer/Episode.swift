@@ -112,8 +112,8 @@ struct ListeningHistory: Codable {
     }
 }
 
-struct EpisodeQuery {
-    enum Filter: CaseIterable { case all, unplayed, played }
+struct EpisodeQuery: Codable, Hashable {
+    enum Filter: String, Codable, CaseIterable { case all, unplayed, played }
     var title = ""
     var filter = Filter.all
 

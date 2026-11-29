@@ -13,13 +13,13 @@ private enum LibraryTab: String, CaseIterable, Codable {
 enum LibraryRoute: Hashable {
     case section(LibrarySection)
     case show(Show)
-    case episode(Episode, QueueSource)
+    case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
 
     var reference: ScreenReference {
         switch self {
         case .section(let section): .section(section)
         case .show(let show): .show(show.id)
-        case .episode(let episode, let source): .episode(episode.id, show: episode.showID, source: source)
+        case .episode(let episode, let source, let context): .episode(episode.id, show: episode.showID, source: source, context: context)
         }
     }
 }
@@ -27,7 +27,7 @@ enum LibraryRoute: Hashable {
 enum ScreenReference: Codable, Equatable {
     case section(LibrarySection)
     case show(String)
-    case episode(String, show: String, source: QueueSource)
+    case episode(String, show: String, source: QueueSource, context: EpisodeListContext? = nil)
 }
 
 private struct LastScreen: Codable, Equatable {
@@ -88,7 +88,10 @@ struct LibraryScreen: View {
             }
             .task(id: ArchiveKey(session: ObjectIdentifier(library.session), shows: library.subscriptions.keys.sorted(), retry: archiveRetry)) {
                 archiveError = nil
-                do { try await library.loadArchive() }
+                do {
+                    try await library.loadArchive()
+                    await player.prepareRestoredContinuation()
+                }
                 catch { if !Task.isCancelled { archiveError = LibraryError.message(for: error) } }
             }
             .task(id: phase == .active ? library.account : nil) {
@@ -121,9 +124,9 @@ struct LibraryScreen: View {
                 legacyTabs
             }
         } else if #available(iOS 26.1, *) {
-            floatingTabs.tabViewBottomAccessory(isEnabled: player.current != nil) { MiniPlayerAccessory() }
+            floatingTabs.tabViewBottomAccessory(isEnabled: player.hasPlayer) { MiniPlayerAccessory() }
         } else if #available(iOS 26.0, *) {
-            if player.current != nil {
+            if player.hasPlayer {
                 floatingTabs.tabViewBottomAccessory { MiniPlayerAccessory() }
             } else {
                 floatingTabs
@@ -140,7 +143,7 @@ struct LibraryScreen: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if UIDevice.current.userInterfaceIdiom == .pad {
                             padPlayer
-                        } else if player.current != nil {
+                        } else if player.hasPlayer {
                             MiniPlayer(inline: false)
                                 .padding(.vertical, 4)
                                 .background(.regularMaterial)
@@ -159,6 +162,8 @@ struct LibraryScreen: View {
             }, openShow: { show in
                 navigationPath(for: tab).wrappedValue.append(.show(show))
             })
+        } else if player.hasPlayer {
+            MiniPlayer(inline: false).padding(.horizontal)
         }
     }
 
@@ -190,18 +195,18 @@ struct LibraryScreen: View {
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .show(let show):
-                        ShowScreen(show: show, signIn: { login = true }) { episode in
-                            navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id)))
+                        ShowScreen(show: show, signIn: { login = true }) { episode, context in
+                            navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
                         }
-                    case .episode(let episode, let source):
-                        EpisodeDetails(episode: episode, source: source)
+                    case .episode(let episode, let source, let context):
+                        EpisodeDetails(episode: episode, source: source, context: context)
                     case .section(let section):
                         Group {
                             switch section {
                             case .following: followedShowsGrid
                             case .saved, .downloaded:
                                 CollectionEpisodes(section: section, openDetails: {
-                                    libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded))
+                                    libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
                                 }, openShow: { libraryPath.append(.show($0)) })
                             }
                         }.leadingTitle(Text(section.title))
@@ -224,13 +229,13 @@ struct LibraryScreen: View {
         case .library:
             LibraryHome(archiveError: archiveError, retryArchive: { archiveRetry += 1 },
                         signIn: { login = true }, browseShows: browseShows, profileButton: profileButton,
-                        openDetails: { libraryPath.append(.episode($0, .latestEpisodes)) },
+                        openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
                         openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
         case .search:
             Group {
                 if library.ready {
                     EpisodeSearchScreen(query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
-                                        openDetails: { searchPath.append(.episode($0, .show($0.showID))) })
+                                        openDetails: { searchPath.append(.episode($0, .search, context: $1)) })
                 }
                 else { catalogLoading }
             }
@@ -330,7 +335,7 @@ struct LibraryScreen: View {
                 try Task.checkCancellation()
                 routes.append(try await resolve(reference, tab: screen.tab))
             }
-            if screen.panel == .profile && !library.isSignedIn || screen.panel == .player && player.current == nil {
+            if screen.panel == .profile && !library.isSignedIn || screen.panel == .player && !player.hasPlayer {
                 throw LibraryError.missingResource
             }
         } catch {
@@ -357,15 +362,15 @@ struct LibraryScreen: View {
             return .section(section)
         case .show(let id):
             return .show(try await loadedShow(id))
-        case .episode(let id, let showID, let source):
+        case .episode(let id, let showID, let source, let context):
             if let local = (library.collection.saved + library.collection.downloaded).first(where: { $0.id == id }) {
-                return .episode(local, source)
+                return .episode(local, source, context: context)
             }
             _ = try await loadedShow(showID)
             guard let episode = library.episodes[showID]?.first(where: { $0.id == id }) else {
                 throw LibraryError.missingResource
             }
-            return .episode(episode, source)
+            return .episode(episode, source, context: context)
         }
     }
 
@@ -388,7 +393,7 @@ private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
     let show: Show
     let signIn: () -> Void
-    let openDetails: (Episode) -> Void
+    let openDetails: (Episode, EpisodeListContext) -> Void
     @State private var loadError: String?
     @State private var retry = 0
     @State private var episodeQuery = EpisodeQuery()
