@@ -3,7 +3,15 @@ import MediaPlayer
 import Observation
 import UIKit
 
-enum QueueSource: Hashable { case latestEpisodes, saved, downloaded, show(String) }
+enum QueueSource: Codable, Hashable { case latestEpisodes, saved, downloaded, show(String) }
+
+private struct PlaybackSession: Codable {
+    let episode: Episode
+    let show: Show?
+    let source: QueueSource
+    let position, duration: Double
+    let speed: Float
+}
 
 @MainActor @Observable
 final class PodcastPlayer {
@@ -22,6 +30,8 @@ final class PodcastPlayer {
     private(set) var source = QueueSource.latestEpisodes
     private(set) var history = ListeningHistory()
     private(set) var current: Episode?
+    private var savedShow: Show?
+    var currentShow: Show? { current.flatMap { library.show(for: $0) } ?? savedShow }
     private(set) var playing = false
     private(set) var loading = false
     private(set) var position: Double = 0
@@ -34,6 +44,7 @@ final class PodcastPlayer {
         self.library = library
         owner = library.account.map { "account." + $0 } ?? "guest"
         restoreHistory()
+        restoreSession()
         tick = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) {
             [weak self] _ in MainActor.assumeIsolated { self?.updateClock() }
         }
@@ -58,6 +69,35 @@ final class PodcastPlayer {
         listeningSync = nil
         owner = key
         restoreHistory()
+        restoreSession()
+    }
+
+    private var sessionKey: String { "playbackSession.v1." + owner }
+
+    private func restoreSession() {
+        #if os(iOS)
+        let session = UserDefaults.standard.data(forKey: sessionKey).flatMap {
+            try? JSONDecoder().decode(PlaybackSession.self, from: $0)
+        }
+        current = session?.episode
+        savedShow = session?.show
+        source = session?.source ?? .latestEpisodes
+        duration = session?.duration ?? 0
+        position = session?.position ?? 0
+        lastSave = position
+        speed = session?.speed ?? 1
+        #endif
+    }
+
+    private func saveSession() {
+        #if os(iOS)
+        guard let current else { return }
+        let session = PlaybackSession(episode: current.offlineMetadata, show: currentShow,
+                                      source: source, position: position, duration: duration, speed: speed)
+        if let data = try? JSONEncoder().encode(session) {
+            UserDefaults.standard.set(data, forKey: sessionKey)
+        }
+        #endif
     }
 
     private var historyKey: String { "listening.v1." + owner }
@@ -80,6 +120,7 @@ final class PodcastPlayer {
         if current?.id == episode.id {
             clearItem()
             position = played ? duration : 0
+            saveSession()
             publishNowPlaying()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
@@ -123,12 +164,16 @@ final class PodcastPlayer {
     }
 
     func save() {
-        guard let current, !loading, engine.currentItem != nil, !isFinished(current) else { return }
+        guard let current, !loading, engine.currentItem != nil else { return }
         let seconds = engine.currentTime().seconds
         guard seconds.isFinite, seconds >= 0 else { return }
-        history.positions[current.id] = seconds
+        position = seconds
         lastSave = seconds
-        persist()
+        saveSession()
+        if !isFinished(current) {
+            history.positions[current.id] = seconds
+            persist()
+        }
     }
 
     func playbackPosition(for episode: Episode) -> Double {
@@ -139,19 +184,26 @@ final class PodcastPlayer {
     func toggle(_ episode: Episode, from source: QueueSource) {
         guard !episode.locked else { message = LibraryError.locked.errorDescription; return }
         guard current?.id != episode.id || !loading else { return }
-        self.source = source
         expanded = false
-        if current?.id == episode.id && engine.currentItem != nil { toggle() }
-        else { start(episode) }
+        if current?.id == episode.id {
+            self.source = source
+            saveSession()
+            toggle()
+        } else {
+            start(episode, from: source)
+        }
     }
 
-    private func start(_ episode: Episode) {
+    private func start(_ episode: Episode, from queue: QueueSource, at offset: Double? = nil) {
         save()
         clearItem()
+        if current?.id != episode.id { savedShow = nil }
         current = episode
+        source = queue
         nowPlayingArtwork = nil
-        duration = episode.duration
-        position = isFinished(episode) ? 0 : history.resume(episode)
+        if offset == nil { duration = episode.duration }
+        position = offset ?? (isFinished(episode) ? 0 : history.resume(episode))
+        saveSession()
         lastSave = position
         loading = true
         loadTask = Task {
@@ -212,6 +264,7 @@ final class PodcastPlayer {
         synchronizeListening()
         clearItem() // Detach the finished item before starting its successor or saving progress.
         position = duration
+        saveSession()
         publishNowPlaying()
         // A newly followed show's archive may still be arriving when playback ends.
         loadTask = Task {
@@ -229,7 +282,7 @@ final class PodcastPlayer {
                 }
                 try Task.checkCancellation()
                 if let next = Episode.next(after: current, in: ordered, finished: isFinished) {
-                    start(next)
+                    start(next, from: source)
                 } else {
                     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
                 }
@@ -259,7 +312,14 @@ final class PodcastPlayer {
 
     private func resume() {
         guard let current, !loading else { return }
-        guard engine.currentItem != nil else { start(current); return }
+        guard engine.currentItem != nil else {
+            #if os(watchOS)
+            start(current, from: source)
+            #else
+            start(current, from: source, at: duration > 0 && position >= duration ? 0 : position)
+            #endif
+            return
+        }
         #if os(watchOS)
         loading = true
         loadTask = Task {
@@ -302,8 +362,21 @@ final class PodcastPlayer {
     }
 
     func seek(_ seconds: Double) {
-        guard !loading, let item = engine.currentItem, seconds.isFinite else { return }
+        guard !loading, let current, seconds.isFinite else { return }
+        #if os(watchOS)
+        guard engine.currentItem != nil else { return }
+        #endif
         position = min(max(0, seconds), max(duration, 0))
+        guard let item = engine.currentItem else {
+            #if os(iOS)
+            saveSession()
+            if !isFinished(current) {
+                history.positions[current.id] = position
+                persist()
+            }
+            #endif
+            return
+        }
         let target = CMTime(seconds: position, preferredTimescale: 600)
         engine.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
@@ -316,6 +389,7 @@ final class PodcastPlayer {
 
     func setSpeed(_ value: Float) {
         speed = value
+        saveSession()
         if playing { engine.rate = value }
         publishNowPlaying()
     }

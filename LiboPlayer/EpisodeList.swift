@@ -6,19 +6,17 @@ struct EpisodeList: View {
     let source: QueueSource
     @Binding var query: EpisodeQuery
     let openShow: ((Show) -> Void)?
-    @State private var selectedEpisode: Episode?
+
+    let openDetails: (Episode) -> Void
 
     var body: some View {
         let results = query.results(in: episodes, isFinished: player.isFinished)
         List(results) { episode in
             EpisodeListRow(episode: episode, source: source, openShow: openShow) {
-                selectedEpisode = episode
+                openDetails(episode)
             }
         }
         .listStyle(.plain)
-        .navigationDestination(item: $selectedEpisode) { episode in
-            EpisodeDetails(episode: episode, source: source)
-        }
         .overlay {
             if results.isEmpty {
                 ContentUnavailableView("No Matching Episodes", systemImage: "magnifyingglass",

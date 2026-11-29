@@ -11,12 +11,11 @@ struct MiniPlayerAccessory: View {
 
 struct MiniPlayer: View {
     @Environment(PodcastPlayer.self) private var player
-    @Environment(PodcastLibrary.self) private var library
     let inline: Bool
 
     var body: some View {
         if let item = player.current {
-            let show = library.show(for: item)
+            let show = player.currentShow
             HStack(spacing: inline ? 0 : 4) {
                 Button { player.expanded = true } label: {
                     HStack(spacing: 8) {
@@ -51,12 +50,11 @@ struct MiniPlayer: View {
 
 struct PlayerSheet: View {
     @Environment(PodcastPlayer.self) private var player
-    @Environment(PodcastLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var dragging: Double?
     var body: some View {
         if let item = player.current {
-            let show = library.show(for: item)
+            let show = player.currentShow
             ViewThatFits(in: .vertical) {
                 contents(item, show, large: true)
                 ScrollView { contents(item, show, large: false) }
@@ -131,7 +129,6 @@ private struct PlaybackSpeedMenu: View {
 
 struct PadMiniPlayer: View {
     @Environment(PodcastPlayer.self) private var player
-    @Environment(PodcastLibrary.self) private var library
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
@@ -195,7 +192,7 @@ struct PadMiniPlayer: View {
     }
 
     private var nowPlaying: some View {
-        let show = library.show(for: episode)
+        let show = player.currentShow
         return Button { player.expanded = true } label: {
             HStack(spacing: 10) {
                 Cover(artwork: episode.artwork ?? show?.artwork, radius: 6).frame(width: 42)

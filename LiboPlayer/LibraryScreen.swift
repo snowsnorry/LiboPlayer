@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum LibraryTab: CaseIterable {
+private enum LibraryTab: String, CaseIterable, Codable {
     case allShows, library, search
     var title: LocalizedStringResource {
         switch self { case .allShows: "All Shows"; case .library: "Library"; case .search: "Search" }
@@ -10,9 +10,32 @@ private enum LibraryTab: CaseIterable {
     }
 }
 
-private struct PlayerEpisodeDestination: Hashable {
-    let episode: Episode
-    let source: QueueSource
+enum LibraryRoute: Hashable {
+    case section(LibrarySection)
+    case show(Show)
+    case episode(Episode, QueueSource)
+
+    var reference: ScreenReference {
+        switch self {
+        case .section(let section): .section(section)
+        case .show(let show): .show(show.id)
+        case .episode(let episode, let source): .episode(episode.id, show: episode.showID, source: source)
+        }
+    }
+}
+
+enum ScreenReference: Codable, Equatable {
+    case section(LibrarySection)
+    case show(String)
+    case episode(String, show: String, source: QueueSource)
+}
+
+private struct LastScreen: Codable, Equatable {
+    enum Panel: String, Codable { case player, profile }
+    var tab = LibraryTab.allShows
+    var path: [ScreenReference] = []
+    var query = ""
+    var panel: Panel?
 }
 
 private extension View {
@@ -39,9 +62,11 @@ struct LibraryScreen: View {
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.scenePhase) private var phase
     @State private var tab = LibraryTab.allShows
-    @State private var path = NavigationPath()
-    @State private var libraryPath = NavigationPath()
-    @State private var searchPath = NavigationPath()
+    @State private var path = [LibraryRoute]()
+    @State private var libraryPath = [LibraryRoute]()
+    @State private var searchPath = [LibraryRoute]()
+    @State private var navigationOwner: String?
+    @State private var restoredKey: String?
     @State private var login = false
     @State private var showingProfile = false
     @State private var restoringPreviousLogin = false
@@ -69,9 +94,9 @@ struct LibraryScreen: View {
             .task(id: phase == .active ? library.account : nil) {
                 if phase == .active { await player.refreshListeningWhileActive() }
             }
-            .onChange(of: library.account) { _, id in
-                libraryPath = NavigationPath()
-                player.useAccount(id)
+            .task(id: screenKey) { await restoreScreen() }
+            .onChange(of: lastScreen) { _, screen in
+                if restoredKey == screenKey { saveScreen(screen) }
             }
             .onChange(of: phase) { _, phase in if phase != .active { player.save() } }
             .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) { PlayerSheet().presentationDragIndicator(.visible) }
@@ -130,9 +155,9 @@ struct LibraryScreen: View {
     @ViewBuilder private var padPlayer: some View {
         if let episode = player.current {
             PadMiniPlayer(episode: episode, openDetails: {
-                navigationPath(for: tab).wrappedValue.append(PlayerEpisodeDestination(episode: episode, source: player.source))
+                navigationPath(for: tab).wrappedValue.append(.episode(episode, player.source))
             }, openShow: { show in
-                navigationPath(for: tab).wrappedValue.append(show)
+                navigationPath(for: tab).wrappedValue.append(.show(show))
             })
         }
     }
@@ -151,7 +176,7 @@ struct LibraryScreen: View {
         }
     }
 
-    private func navigationPath(for item: LibraryTab) -> Binding<NavigationPath> {
+    private func navigationPath(for item: LibraryTab) -> Binding<[LibraryRoute]> {
         switch item {
         case .allShows: $path
         case .library: $libraryPath
@@ -162,9 +187,25 @@ struct LibraryScreen: View {
     private func screen(for item: LibraryTab) -> some View {
         NavigationStack(path: navigationPath(for: item)) {
             tabRoot(for: item)
-                .navigationDestination(for: Show.self) { ShowScreen(show: $0, signIn: { login = true }) }
-                .navigationDestination(for: PlayerEpisodeDestination.self) { destination in
-                    EpisodeDetails(episode: destination.episode, source: destination.source)
+                .navigationDestination(for: LibraryRoute.self) { route in
+                    switch route {
+                    case .show(let show):
+                        ShowScreen(show: show, signIn: { login = true }) { episode in
+                            navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id)))
+                        }
+                    case .episode(let episode, let source):
+                        EpisodeDetails(episode: episode, source: source)
+                    case .section(let section):
+                        Group {
+                            switch section {
+                            case .following: followedShowsGrid
+                            case .saved, .downloaded:
+                                CollectionEpisodes(section: section, openDetails: {
+                                    libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded))
+                                }, openShow: { libraryPath.append(.show($0)) })
+                            }
+                        }.leadingTitle(Text(section.title))
+                    }
                 }
         }
     }
@@ -183,18 +224,14 @@ struct LibraryScreen: View {
         case .library:
             LibraryHome(archiveError: archiveError, retryArchive: { archiveRetry += 1 },
                         signIn: { login = true }, browseShows: browseShows, profileButton: profileButton,
-                        openSection: { libraryPath.append($0) }, openShow: { libraryPath.append($0) })
-                .navigationDestination(for: LibrarySection.self) { section in
-                    Group {
-                        switch section {
-                        case .following: followedShowsGrid
-                        case .saved, .downloaded: CollectionEpisodes(section: section) { libraryPath.append($0) }
-                        }
-                    }.leadingTitle(Text(section.title))
-                }
+                        openDetails: { libraryPath.append(.episode($0, .latestEpisodes)) },
+                        openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
         case .search:
             Group {
-                if library.ready { EpisodeSearchScreen(query: $catalogSearch) { searchPath.append($0) } }
+                if library.ready {
+                    EpisodeSearchScreen(query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
+                                        openDetails: { searchPath.append(.episode($0, .show($0.showID))) })
+                }
                 else { catalogLoading }
             }
             .tabRootTitle(item.title)
@@ -226,7 +263,7 @@ struct LibraryScreen: View {
         let term = showSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         let shows = term.isEmpty ? library.shows : library.shows.filter { $0.name.localizedStandardContains(term) }
         return ScrollView {
-            ShowGrid(shows: shows, signIn: { login = true }) { path.append($0) }
+            ShowGrid(shows: shows, signIn: { login = true }) { path.append(.show($0)) }
                 .padding(.bottom, 24)
         }
         .overlay {
@@ -245,13 +282,102 @@ struct LibraryScreen: View {
                 actions: { Button("Browse Shows", action: browseShows) }
         } else {
             ScrollView {
-                ShowGrid(shows: library.followedShows.sorted(by: Show.alphabetical), signIn: { login = true }) { libraryPath.append($0) }
+                ShowGrid(shows: library.followedShows.sorted(by: Show.alphabetical), signIn: { login = true }) { libraryPath.append(.show($0)) }
             }.refreshable { await library.refresh() }
         }
     }
 
+    private var screenKey: String {
+        "lastScreen.v1." + (library.account.map { "account." + $0 } ?? "guest")
+    }
+
+    private var lastScreen: LastScreen {
+        LastScreen(tab: tab, path: navigationPath(for: tab).wrappedValue.map(\.reference),
+                   query: tab == .search ? catalogSearch : tab == .allShows ? showSearch : "",
+                   panel: showingProfile ? .profile : player.expanded ? .player : nil)
+    }
+
+    private func saveScreen(_ screen: LastScreen) {
+        if let data = try? JSONEncoder().encode(screen) { UserDefaults.standard.set(data, forKey: screenKey) }
+    }
+
+    private func restoreScreen() async {
+        let key = screenKey
+        guard restoredKey != key else { return }
+        if navigationOwner != key {
+            if navigationOwner != nil {
+                path = []
+                libraryPath = []
+                searchPath = []
+                tab = .allShows
+                catalogSearch = ""
+                showSearch = ""
+                showingProfile = false
+            }
+            navigationOwner = key
+            restoredKey = nil
+            player.useAccount(library.account)
+        }
+        let initial = lastScreen
+        let data = UserDefaults.standard.data(forKey: key)
+        var screen = data.flatMap { try? JSONDecoder().decode(LastScreen.self, from: $0) } ?? LastScreen()
+        var routes: [LibraryRoute] = []
+        do {
+            if !library.ready && (screen.tab == .search || screen.path.contains(.section(.following))) {
+                _ = try await library.sessionForRequest()
+            }
+            for reference in screen.path {
+                try Task.checkCancellation()
+                routes.append(try await resolve(reference, tab: screen.tab))
+            }
+            if screen.panel == .profile && !library.isSignedIn || screen.panel == .player && player.current == nil {
+                throw LibraryError.missingResource
+            }
+        } catch {
+            screen = LastScreen()
+            routes = []
+        }
+        guard !Task.isCancelled, key == screenKey else { return }
+        restoredKey = key
+        // A tab or screen chosen while the catalog was loading takes precedence.
+        guard lastScreen == initial, !login else { saveScreen(lastScreen); return }
+        tab = screen.tab
+        navigationPath(for: tab).wrappedValue = routes
+        if tab == .search { catalogSearch = screen.query }
+        if tab == .allShows { showSearch = screen.query }
+        showingProfile = screen.panel == .profile
+        player.expanded = screen.panel == .player
+        saveScreen(screen)
+    }
+
+    private func resolve(_ reference: ScreenReference, tab: LibraryTab) async throws -> LibraryRoute {
+        switch reference {
+        case .section(let section):
+            guard tab == .library else { throw LibraryError.missingResource }
+            return .section(section)
+        case .show(let id):
+            return .show(try await loadedShow(id))
+        case .episode(let id, let showID, let source):
+            if let local = (library.collection.saved + library.collection.downloaded).first(where: { $0.id == id }) {
+                return .episode(local, source)
+            }
+            _ = try await loadedShow(showID)
+            guard let episode = library.episodes[showID]?.first(where: { $0.id == id }) else {
+                throw LibraryError.missingResource
+            }
+            return .episode(episode, source)
+        }
+    }
+
+    private func loadedShow(_ id: String) async throws -> Show {
+        if !library.ready { _ = try await library.sessionForRequest() }
+        guard let show = library.shows.first(where: { $0.id == id }) else { throw LibraryError.missingResource }
+        try await library.load(show)
+        return show
+    }
+
     private func browseShows() {
-        path = NavigationPath()
+        path = []
         tab = .allShows
     }
 
@@ -262,6 +388,7 @@ private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
     let show: Show
     let signIn: () -> Void
+    let openDetails: (Episode) -> Void
     @State private var loadError: String?
     @State private var retry = 0
     @State private var episodeQuery = EpisodeQuery()
@@ -269,7 +396,7 @@ private struct ShowScreen: View {
         ZStack {
             if let rows = library.episodes[show.id] {
                 if rows.isEmpty { ContentUnavailableView("No Episodes Yet", systemImage: "waveform") }
-                else { EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, openShow: nil) }
+                else { EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, openShow: nil, openDetails: openDetails) }
             } else if let loadError {
                 ContentUnavailableView { Label("Couldn’t Load Episodes", systemImage: "exclamationmark.circle") }
                     description: { Text(loadError) }

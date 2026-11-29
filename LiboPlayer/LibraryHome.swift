@@ -33,7 +33,7 @@ private struct LeadingNavigationTitle<Title: View>: ViewModifier {
     }
 }
 
-enum LibrarySection: CaseIterable, Hashable {
+enum LibrarySection: String, CaseIterable, Codable {
     case following, saved, downloaded
 
     var title: LocalizedStringResource {
@@ -57,7 +57,6 @@ struct LibraryHome<ProfileButton: View>: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     @State private var query = EpisodeQuery()
-    @State private var selectedEpisode: Episode?
     @State private var searchBarHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -70,6 +69,7 @@ struct LibraryHome<ProfileButton: View>: View {
     let signIn: () -> Void
     let browseShows: () -> Void
     let profileButton: ProfileButton
+    let openDetails: (Episode) -> Void
     let openSection: (LibrarySection) -> Void
     let openShow: (Show) -> Void
 
@@ -82,7 +82,7 @@ struct LibraryHome<ProfileButton: View>: View {
         Group {
             if UIDevice.current.userInterfaceIdiom == .pad {
                 PadLibraryFeed(episodes: hasEpisodes ? library.feed : [], query: $query,
-                               openSection: openSection, openShow: openShow, openDetails: { selectedEpisode = $0 }) {
+                               openSection: openSection, openShow: openShow, openDetails: openDetails) {
                     feedStatus
                 }
                 .navigationTitle(Text(verbatim: ""))
@@ -94,9 +94,6 @@ struct LibraryHome<ProfileButton: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await library.refresh() }
-        .navigationDestination(item: $selectedEpisode) { episode in
-            EpisodeDetails(episode: episode, source: .latestEpisodes)
-        }
         .onChange(of: library.account) { query = EpisodeQuery() }
     }
 
@@ -104,7 +101,7 @@ struct LibraryHome<ProfileButton: View>: View {
         let compact = hasEpisodes && titlesMeet
         return List {
             ForEach(LibrarySection.allCases, id: \.self) { section in
-                NavigationLink(value: section) {
+                NavigationLink(value: LibraryRoute.section(section)) {
                     Label {
                         Text(section.title)
                     } icon: {
@@ -210,7 +207,7 @@ struct LibraryHome<ProfileButton: View>: View {
         }
         ForEach(results) { episode in
             EpisodeListRow(episode: episode, source: .latestEpisodes, openShow: openShow) {
-                selectedEpisode = episode
+                openDetails(episode)
             }
         }
     }
@@ -363,6 +360,7 @@ struct ShowFollowButton: View {
 struct CollectionEpisodes: View {
     @Environment(PodcastLibrary.self) private var library
     let section: LibrarySection
+    let openDetails: (Episode) -> Void
     let openShow: (Show) -> Void
     @State private var query = EpisodeQuery()
 
@@ -374,7 +372,7 @@ struct CollectionEpisodes: View {
                 if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
                 else { ContentUnavailableView("No Downloaded Episodes", systemImage: "arrow.down.circle") }
             } else {
-                EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, openShow: openShow)
+                EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, openShow: openShow, openDetails: openDetails)
             }
         }
         .searchable(text: $query.title, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episode titles")
