@@ -100,6 +100,8 @@ struct EpisodeList: View {
 private struct ShowHeader: View {
     let show: Show
     @State private var expanded = false
+    @State private var summary: AttributedString?
+    @State private var fullSummary: AttributedString?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -107,7 +109,7 @@ private struct ShowHeader: View {
                 .frame(width: 160, height: 160)
                 .shadow(color: .black.opacity(0.15), radius: 14, y: 5)
             Text(show.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
-            if let summary = show.shortDescription ?? show.fullDescription {
+            if let summary {
                 Text(summary).foregroundStyle(.secondary).lineLimit(3)
                 Button("More") { expanded = true }
                     .buttonStyle(.borderless)
@@ -116,10 +118,16 @@ private struct ShowHeader: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
+        .task(id: show) {
+            let short = show.shortDescription.flatMap(StudioDescription.readableText)
+            let full = show.fullDescription.flatMap(StudioDescription.readableText)
+            summary = short ?? full
+            fullSummary = full ?? short
+        }
         .sheet(isPresented: $expanded) {
             NavigationStack {
                 ScrollView {
-                    Text(show.fullDescription ?? show.shortDescription ?? "")
+                    Text(fullSummary ?? "")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
@@ -172,7 +180,7 @@ struct EpisodeListRow: View {
     let rows: [Episode]
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
-    @State private var summary: String?
+    @State private var summary: AttributedString?
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var statusHeight: CGFloat = 12
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }

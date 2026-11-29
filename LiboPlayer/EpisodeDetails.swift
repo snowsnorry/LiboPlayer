@@ -7,7 +7,7 @@ struct EpisodeDetails: View {
     let episode: Episode
     let source: QueueSource
     let context: EpisodeListContext?
-    @State private var summary: String?
+    @State private var summary: AttributedString?
     @State private var loadingDescription = false
 
     var body: some View {
@@ -66,26 +66,6 @@ struct EpisodeDetails: View {
         summary = StudioDescription.readableText(description)
     }
 
-}
-
-enum StudioDescription {
-    @MainActor static func readableText(_ description: String) -> String? {
-        let htmlPattern = #"</?[a-zA-Z][^>]*>|&(?:[a-zA-Z]+|#\w+);"#
-        guard description.range(of: htmlPattern, options: .regularExpression) != nil else { return description }
-        // Keep paragraph and list structure, but remove tags and attributes that could load resources.
-        let markup = description
-            .replacingOccurrences(of: #"(?i)<(?!/?(?:p|br|div|li|ul|ol)\b)[^>]*>"#,
-                                  with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)<(/?(?:p|br|div|li|ul|ol))\b[^>]*>"#,
-                                  with: "<$1>", options: .regularExpression)
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-            .documentType: NSAttributedString.DocumentType.html,
-            .characterEncoding: String.Encoding.utf8.rawValue
-        ]
-        let text = try? NSAttributedString(data: Data(markup.utf8), options: options, documentAttributes: nil)
-            .string.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.flatMap { $0.isEmpty ? nil : $0 }
-    }
 }
 
 private struct EpisodeDetailActions: View {

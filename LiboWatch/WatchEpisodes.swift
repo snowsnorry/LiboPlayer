@@ -126,7 +126,7 @@ struct WatchEpisodeActions: View {
 struct WatchEpisodeDetails: View {
     let episode: Episode
     @Environment(PodcastLibrary.self) private var library
-    @State private var summary: String?
+    @State private var summary: AttributedString?
 
     var body: some View {
         let show = library.show(for: episode)
@@ -144,9 +144,7 @@ struct WatchEpisodeDetails: View {
             var notes = episode.description
             if notes == nil { notes = try? await library.sessionForRequest().episodeDescription(episode.id) }
             guard !Task.isCancelled else { return }
-            summary = notes?.replacingOccurrences(of: "(?i)<br */?>|</p>", with: "\n", options: .regularExpression)
-                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "&amp;", with: "&")
+            summary = notes.flatMap(StudioDescription.readableText)
         }
     }
 }
