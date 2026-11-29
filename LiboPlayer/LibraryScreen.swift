@@ -15,6 +15,14 @@ enum LibraryRoute: Hashable {
     case show(Show)
     case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
 
+    var filterKey: String? {
+        switch self {
+        case .show(let show): "show." + show.id
+        case .section(let section): "section." + section.rawValue
+        case .episode: nil
+        }
+    }
+
     var reference: ScreenReference {
         switch self {
         case .section(let section): .section(section)
@@ -35,6 +43,7 @@ private struct LastScreen: Codable, Equatable {
     var tab = LibraryTab.allShows
     var path: [ScreenReference] = []
     var query = ""
+    var filters: [String: EpisodeQuery]?
     var panel: Panel?
 }
 
@@ -72,6 +81,7 @@ struct LibraryScreen: View {
     @State private var restoringPreviousLogin = false
     @State private var archiveError: String?
     @State private var archiveRetry = 0
+    @State private var filters: [LibraryTab: [String: EpisodeQuery]] = [:]
     @State private var showSearch = ""
     @State private var catalogSearch = ""
 
@@ -189,13 +199,21 @@ struct LibraryScreen: View {
         }
     }
 
+    private func episodeQuery(for tab: LibraryTab, key: String) -> Binding<EpisodeQuery> {
+        Binding(get: { filters[tab]?[key] ?? EpisodeQuery() }, set: { query in
+            let stored = query == EpisodeQuery() ? nil : query
+            guard filters[tab]?[key] != stored else { return }
+            filters[tab, default: [:]][key] = stored
+        })
+    }
+
     private func screen(for item: LibraryTab) -> some View {
         NavigationStack(path: navigationPath(for: item)) {
             tabRoot(for: item)
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .show(let show):
-                        ShowScreen(show: show, signIn: { login = true }) { episode, context in
+                        ShowScreen(episodeQuery: episodeQuery(for: item, key: "show." + show.id), show: show, signIn: { login = true }) { episode, context in
                             navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
                         }
                     case .episode(let episode, let source, let context):
@@ -205,13 +223,17 @@ struct LibraryScreen: View {
                             switch section {
                             case .following: followedShowsGrid
                             case .saved, .downloaded:
-                                CollectionEpisodes(section: section, openDetails: {
+                                CollectionEpisodes(query: episodeQuery(for: item, key: "section." + section.rawValue), section: section, openDetails: {
                                     libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
                                 }, openShow: { libraryPath.append(.show($0)) })
                             }
                         }.leadingTitle(Text(section.title))
                     }
                 }
+        }
+        .onChange(of: navigationPath(for: item).wrappedValue) { previous, current in
+            let removed = Set(previous.compactMap(\.filterKey)).subtracting(current.compactMap(\.filterKey))
+            for key in removed { filters[item]?[key] = nil }
         }
     }
 
@@ -227,7 +249,7 @@ struct LibraryScreen: View {
             .tabRootTitle(item.title)
             .toolbar { profileToolbarItem }
         case .library:
-            LibraryHome(archiveError: archiveError, retryArchive: { archiveRetry += 1 },
+            LibraryHome(query: episodeQuery(for: item, key: "library"), archiveError: archiveError, retryArchive: { archiveRetry += 1 },
                         signIn: { login = true }, browseShows: browseShows, profileButton: profileButton,
                         openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
                         openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
@@ -299,7 +321,7 @@ struct LibraryScreen: View {
     private var lastScreen: LastScreen {
         LastScreen(tab: tab, path: navigationPath(for: tab).wrappedValue.map(\.reference),
                    query: tab == .search ? catalogSearch : tab == .allShows ? showSearch : "",
-                   panel: showingProfile ? .profile : player.expanded ? .player : nil)
+                   filters: filters[tab], panel: showingProfile ? .profile : player.expanded ? .player : nil)
     }
 
     private func saveScreen(_ screen: LastScreen) {
@@ -311,6 +333,7 @@ struct LibraryScreen: View {
         guard restoredKey != key else { return }
         if navigationOwner != key {
             if navigationOwner != nil {
+                filters = [:]
                 path = []
                 libraryPath = []
                 searchPath = []
@@ -346,6 +369,7 @@ struct LibraryScreen: View {
         restoredKey = key
         // A tab or screen chosen while the catalog was loading takes precedence.
         guard lastScreen == initial, !login else { saveScreen(lastScreen); return }
+        filters[screen.tab] = screen.filters
         tab = screen.tab
         navigationPath(for: tab).wrappedValue = routes
         if tab == .search { catalogSearch = screen.query }
@@ -391,17 +415,16 @@ struct LibraryScreen: View {
 
 private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
+    @Binding var episodeQuery: EpisodeQuery
     let show: Show
     let signIn: () -> Void
     let openDetails: (Episode, EpisodeListContext) -> Void
     @State private var loadError: String?
     @State private var retry = 0
-    @State private var episodeQuery = EpisodeQuery()
     var body: some View {
         ZStack {
             if let rows = library.episodes[show.id] {
-                if rows.isEmpty { ContentUnavailableView("No Episodes Yet", systemImage: "waveform") }
-                else { EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, openShow: nil, openDetails: openDetails) }
+                EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, openShow: nil, show: show, openDetails: openDetails)
             } else if let loadError {
                 ContentUnavailableView { Label("Couldn’t Load Episodes", systemImage: "exclamationmark.circle") }
                     description: { Text(loadError) }
@@ -411,11 +434,19 @@ private struct ShowScreen: View {
         }
         .searchable(text: $episodeQuery.title, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Search episode titles")
-        .leadingTitle(Text(verbatim: show.name))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show, signIn: signIn)
                     .labelStyle(.iconOnly)
+                EpisodeFilterMenu(filter: $episodeQuery.filter)
+                Menu {
+                    ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
+                }
             }
         }
         .task(id: "\(ObjectIdentifier(library.session))-\(retry)") {

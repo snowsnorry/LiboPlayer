@@ -56,7 +56,7 @@ enum LibrarySection: String, CaseIterable, Codable {
 struct LibraryHome<ProfileButton: View>: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
-    @State private var query = EpisodeQuery()
+    @Binding var query: EpisodeQuery
     @State private var searchBarHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -94,7 +94,6 @@ struct LibraryHome<ProfileButton: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await library.refresh() }
-        .onChange(of: library.account) { query = EpisodeQuery() }
     }
 
     private var phoneHome: some View {
@@ -359,10 +358,10 @@ struct ShowFollowButton: View {
 
 struct CollectionEpisodes: View {
     @Environment(PodcastLibrary.self) private var library
+    @Binding var query: EpisodeQuery
     let section: LibrarySection
     let openDetails: (Episode, EpisodeListContext) -> Void
     let openShow: (Show) -> Void
-    @State private var query = EpisodeQuery()
 
     var body: some View {
         let saved = section == .saved

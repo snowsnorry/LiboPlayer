@@ -62,13 +62,26 @@ final class StudioSession {
         settings.timeoutIntervalForResource = 90
         return URLSession(configuration: settings, delegate: StudioRedirects(), delegateQueue: nil)
     }()
+    private let feedTransport: URLSession
     private let transport: URLSession
     private(set) var credential: StudioCredential?
     private(set) var isAvailable = false
     private var paid = false
     private var guide = false
 
-    init(transport: URLSession? = nil) { self.transport = transport ?? Self.transport }
+    init(transport: URLSession? = nil, feedTransport: URLSession? = nil) {
+        self.transport = transport ?? Self.transport
+        self.feedTransport = feedTransport ?? Self.publicFeeds
+    }
+
+    private static let publicFeeds: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.httpShouldSetCookies = false
+        settings.urlCredentialStorage = nil
+        settings.timeoutIntervalForRequest = 8
+        settings.timeoutIntervalForResource = 15
+        return URLSession(configuration: settings)
+    }()
 
     private func request(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
                          body: [String: String]? = nil, credential: StudioCredential? = nil) async throws -> Data {
@@ -165,8 +178,22 @@ final class StudioSession {
     }
 
     func episodes(for show: Show) async throws -> [Episode] {
+        async let rss = Self.feedSeasons(at: show.feedURL, transport: feedTransport)
         let rows = try StudioPayload.rows(from: await api(["episodes", show.id]))
-        return StudioPayload.episodes(rows, showID: show.id, paid: paid, guide: guide)
+        var episodes = StudioPayload.episodes(rows, showID: show.id, paid: paid, guide: guide)
+        let seasons = await rss
+        try Task.checkCancellation()
+        for index in episodes.indices {
+            if let season = seasons[episodes[index].id] { episodes[index].season = season }
+        }
+        return episodes
+    }
+
+    private nonisolated static func feedSeasons(at url: URL?, transport: URLSession) async -> [String: Int] {
+        guard let url, url.scheme?.lowercased() == "https", url.host != nil,
+              let (data, response) = try? await transport.data(from: url),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [:] }
+        return FeedSeasonParser.seasons(in: data)
     }
 
     func searchEpisodes(_ term: String) async throws -> [Episode] {
@@ -229,5 +256,54 @@ final class StudioSession {
         let after = try await readSubscriptions()
         guard (after[show.id] != nil) == following else { throw LibraryError.unavailable }
         return after
+    }
+}
+
+private final class FeedSeasonParser: NSObject, XMLParserDelegate {
+    private var path: [String] = []
+    private var field: String?
+    private var value = ""
+    private var guid: String?
+    private var season: Int?
+    private var seasons: [String: Int] = [:]
+
+    static func seasons(in data: Data) -> [String: Int] {
+        let reader = FeedSeasonParser()
+        let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
+        parser.delegate = reader
+        return parser.parse() && parser.parserError == nil ? reader.seasons : [:]
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        path.append(name)
+        guard path.count == 4, path[0] == "rss", path[1] == "channel", path[2] == "item" else { return }
+        if (name == "guid" && (namespaceURI ?? "").isEmpty) ||
+            (name == "season" && namespaceURI == "http://www.itunes.com/dtds/podcast-1.0.dtd") {
+            field = name
+            value = ""
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if field != nil { value += string }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA data: Data) {
+        if field != nil { value += String(decoding: data, as: UTF8.self) }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if path.count == 4, field == name {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name == "guid" { guid = trimmed } else { season = Int(trimmed) }
+            field = nil
+        } else if path == ["rss", "channel", "item"] {
+            if let guid, !guid.isEmpty, let season, season > 0 { seasons[guid] = season }
+            guid = nil
+            season = nil
+        }
+        path.removeLast()
     }
 }

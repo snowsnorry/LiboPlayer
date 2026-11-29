@@ -9,7 +9,7 @@ private final class FixtureAPI: URLProtocol {
     override func startLoading() {
         let url = request.url!
         let bearer = request.value(forHTTPHeaderField: "Authorization")
-        precondition(url.host == "play.libolibo.me")
+        precondition(url.host == "play.libolibo.me" || url.host == "feeds.example.org")
         var status = 200
         var body = ""
         var headers = ["Content-Type": "application/json"]
@@ -18,10 +18,16 @@ private final class FixtureAPI: URLProtocol {
             precondition(bearer == nil)
             headers["Content-Type"] = "text/html"
             body = #"""
-            <script>let feeds=[{"id":"show","name":"Show","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
+            <script>let feeds=[{"id":"show","name":"Show","url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
             <script>let fresh=[{"feed":"show","createdAt":{"_seconds":210}},{"feed":"show","createdAt":{"_seconds":200}},{"feed":"show","active":false,"createdAt":{"_seconds":500}}]</script>
             <script>let tags=[{"id":"t","name":"Technology"},{"id":"t","name":"Technology"},{"id":"unused","name":"Hidden","active":false}]</script>
             """#
+        case ("GET", "/rss"):
+            precondition(bearer == nil && request.value(forHTTPHeaderField: "webAuthed") == nil)
+            headers["Content-Type"] = "application/rss+xml"
+            body = #"<rss xmlns:i="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><item><i:season>4</i:season><guid><![CDATA[a]]></guid></item><item><guid>c</guid></item></channel></rss>"#
+        case ("GET", "/unavailable"):
+            status = 503
         case ("POST", "/authPlayer"):
             precondition(bearer == nil)
             body = #"{"token":"guest-fixture"}"#
@@ -53,7 +59,7 @@ private final class FixtureAPI: URLProtocol {
         case ("GET", "/api/items/a"):
             body = #"{"feed":"show","name":"A","paid":true,"track":"https://example.org/audio","description":"<p>Complete notes</p>"}"#
         case ("GET", "/api/episodes/show"):
-            body = #"[{"id":"a","name":"A","paid":true,"length":"65","track":"https://example.org/audio","createdAt":{"_seconds":300},"description":" <p>About A</p> "},{"id":"a"},{"active":false,"id":"b"},{"id":"c","paid":true,"audioguide":true,"description":" "}]"#
+            body = #"[{"id":"a","name":"A","paid":true,"season":2,"seasonName":" Second season ","length":"65","track":"https://example.org/audio","createdAt":{"_seconds":300},"description":" <p>About A</p> "},{"id":"a"},{"active":false,"id":"b"},{"id":"c","paid":true,"audioguide":true,"description":" "}]"#
         case ("GET", "/api/episodes/other"):
             body = #"[{"id":"d","name":"New release","createdAt":{"_seconds":400}}]"#
         case ("GET", "/api/suggest"):
@@ -79,7 +85,8 @@ struct StudioSessionChecks {
     @MainActor static func main() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureAPI.self]
-        let session = StudioSession(transport: URLSession(configuration: config))
+        let transport = URLSession(configuration: config)
+        let session = StudioSession(transport: transport, feedTransport: transport)
         let member = StudioCredential(token: "member-fixture", signedIn: true)
         let catalog = try await session.catalog(using: member)
         precondition(catalog.account == "123" && catalog.played == ["a"] && catalog.subscriptions["show"] == "sub")
@@ -98,6 +105,28 @@ struct StudioSessionChecks {
         let rows = try await session.episodes(for: show)
         precondition(rows.count == 2 && rows[0].duration == 65 && rows[0].streamURL != nil && rows[1].locked)
         precondition(rows[0].description == "<p>About A</p>" && rows[1].description == nil)
+        precondition(show.shortDescription == "Summary" && show.fullDescription == "Full description")
+        precondition(rows[0].season == 4)
+        var unavailableFeed = show
+        unavailableFeed.feedURL = URL(string: "https://feeds.example.org/unavailable")
+        let fallback = try await session.episodes(for: unavailableFeed)
+        precondition(fallback[0].season == 2)
+        precondition(rows[1].season == nil)
+        for (selection, ids): (EpisodeQuery.Season?, [String]) in [
+            (nil, ["a", "c"]), (.numbered(4), ["a"]), (.other, ["c"])
+        ] {
+            let query = EpisodeQuery(season: selection)
+            precondition(query.results(in: rows, isFinished: { _ in false }).map(\.id) == ids)
+        }
+        func numbered(_ n: Int, _ date: Int, season: Int? = nil) -> StudioPayload.Row {
+            var row: StudioPayload.Row = ["id": String(date), "episode": n, "createdAt": ["_seconds": date]]
+            row["season"] = season
+            return row
+        }
+        let gaps = [numbered(2, 30), numbered(1, 20, season: 10), numbered(1, 10),
+                    numbered(3, 40, season: 10), numbered(4, 50)]
+        let filled = StudioPayload.episodes(gaps, showID: "show", paid: false, guide: false)
+        precondition(filled.map(\.season) == [10, 10, nil, 10, nil])
         let other = catalog.shows[1]
         let archives = [show.id: rows.sorted(by: Episode.precedes), other.id: try await session.episodes(for: other)]
         let updated = Show.recentlyUpdated(catalog.shows, archives: archives)

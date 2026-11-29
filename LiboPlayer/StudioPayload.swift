@@ -70,7 +70,8 @@ enum StudioPayload {
         }
         return try feeds.sorted { timestamp($0["lastEpisode"]) > timestamp($1["lastEpisode"]) }.map { feed in
             guard let id = feed["id"] as? String, let name = feed["name"] as? String else { throw LibraryError.unavailable }
-            return Show(id: id, name: name, artwork: artwork(feed, fallback: "image"), lastEpisode: published[id])
+            return Show(id: id, name: name, artwork: artwork(feed, fallback: "image"), lastEpisode: published[id],
+                        feedURL: text(feed["url"]).flatMap(URL.init(string:)), shortDescription: text(feed["descriptionShort"]), fullDescription: text(feed["descriptionFull"]))
         }
     }
 
@@ -88,14 +89,18 @@ enum StudioPayload {
     }
 
     static func description(in row: Row) -> String? {
-        guard let text = row["description"] as? String else { return nil }
+        text(row["description"])
+    }
+
+    private static func text(_ value: Any?) -> String? {
+        guard let text = value as? String else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
     static func episodes(_ rows: [Row], showID: String?, paid: Bool, guide: Bool) -> [Episode] {
         var seen = Set<String>()
-        return rows.compactMap { row in
+        var episodes: [Episode] = rows.compactMap { row in
             guard let id = row["id"] as? String, !id.isEmpty, let feed = showID ?? row["feed"] as? String,
                   !feed.isEmpty, row["active"] as? Bool != false, seen.insert(id).inserted else { return nil }
             let locked = locked(row, paid: paid, guide: guide)
@@ -105,7 +110,40 @@ enum StudioPayload {
                            locked: locked, played: flag(row["played"]), artwork: artwork(row, fallback: "pic"),
                            track: locked ? nil : row["track"] as? String,
                            access: flag(row["paid"]) ? (flag(row["audioguide"]) ? .guide : .subscription) : nil,
-                           description: description(in: row))
+                           description: description(in: row),
+                           season: identifier(row["season"]).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil },
+                           episodeNumber: identifier(row["episode"]).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil })
+        }
+        if showID != nil { fillSeasonGaps(in: &episodes) }
+        return episodes
+    }
+
+    private static func fillSeasonGaps(in episodes: inout [Episode]) {
+        let order = episodes.indices.sorted { Episode.precedes(episodes[$1], episodes[$0]) }
+        var previousAnchor: Int?
+        for (position, index) in order.enumerated() where episodes[index].season != nil {
+            defer { previousAnchor = position }
+            guard let start = previousAnchor, position > start + 1 else { continue }
+            let first = episodes[order[start]]
+            let last = episodes[index]
+            guard first.season == last.season, first.published > 0,
+                  let firstNumber = first.episodeNumber, let lastNumber = last.episodeNumber,
+                  firstNumber < lastNumber else { continue }
+
+            // Only bridge a numbered sequence bracketed by explicit entries in the same season.
+            let gap = order[(start + 1)..<position]
+            var previousNumber = firstNumber
+            let continuous = gap.allSatisfy { index in
+                let candidate = episodes[index]
+                guard candidate.published >= first.published, candidate.published <= last.published,
+                      let number = candidate.episodeNumber, (previousNumber...lastNumber).contains(number)
+                else { return false }
+                previousNumber = number
+                return true
+            }
+            if continuous {
+                for index in gap { episodes[index].season = first.season }
+            }
         }
     }
 }

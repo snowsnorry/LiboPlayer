@@ -6,27 +6,132 @@ struct EpisodeList: View {
     let source: QueueSource
     @Binding var query: EpisodeQuery
     let openShow: ((Show) -> Void)?
-
+    var show: Show? = nil
     let openDetails: (Episode, EpisodeListContext) -> Void
 
+    private var resolvedQuery: EpisodeQuery {
+        var result = query
+        result.season = query.resolvedSeason(in: episodes)
+        return result
+    }
+
     var body: some View {
-        let results = query.results(in: episodes, isFinished: player.isFinished)
-        List(results) { episode in
-            EpisodeListRow(episode: episode, source: source, rows: results, openShow: openShow) {
-                openDetails(episode, .catalog(query))
+        let currentQuery = resolvedQuery
+        let results = currentQuery.results(in: episodes, isFinished: player.isFinished)
+        List {
+            if let show {
+                ShowHeader(show: show)
+                    .listRowSeparator(.hidden)
+                if seasonNumbers.count > 1 {
+                    seasonMenu
+                        .listRowSeparator(.hidden)
+                }
             }
-        }
-        .listStyle(.plain)
-        .overlay {
-            if results.isEmpty {
+            ForEach(results) { episode in
+                EpisodeListRow(episode: episode, source: source, rows: results, openShow: openShow) {
+                    openDetails(episode, .catalog(currentQuery))
+                }
+            }
+            if episodes.isEmpty, show != nil {
+                ContentUnavailableView("No Episodes Yet", systemImage: "waveform")
+            } else if results.isEmpty {
                 ContentUnavailableView("No Matching Episodes", systemImage: "magnifyingglass",
                                        description: Text("Try another title or listening status."))
             }
         }
+        .listStyle(.plain)
+        .onChange(of: seasonNumbers, initial: true) {
+            if show != nil && seasonNumbers.count < 2 { query.season = nil }
+            else if case .numbered(let n) = query.season, !seasonNumbers.contains(n) { query.season = nil }
+        }
+        .onChange(of: hasOther, initial: true) {
+            if !hasOther && query.season == .other { query.season = nil }
+        }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                EpisodeFilterMenu(filter: $query.filter)
+            if show == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    EpisodeFilterMenu(filter: $query.filter)
+                }
             }
+        }
+    }
+
+    private var seasonNumbers: [Int] {
+        guard show != nil else { return [] }
+        return Set(episodes.compactMap(\.season)).sorted(by: >)
+    }
+
+    private var hasOther: Bool { show != nil && episodes.contains { $0.season == nil } }
+
+    private func seasonTitle(_ selection: EpisodeQuery.Season?) -> String {
+        switch selection {
+        case nil, .latest: String(localized: "All Seasons")
+        case .other: String(localized: "Other")
+        case .numbered(let number):
+            String(localized: "Season \(number)")
+        }
+    }
+
+    private var seasonMenu: some View {
+        Menu {
+            Picker("Season", selection: Binding(get: { query.resolvedSeason(in: episodes) }, set: { query.season = $0 })) {
+                Section {
+                    Text("All Seasons").tag(EpisodeQuery.Season?.none)
+                }
+                Section {
+                    ForEach(seasonNumbers, id: \.self) { number in
+                        Text(seasonTitle(.numbered(number))).tag(Optional(EpisodeQuery.Season.numbered(number)))
+                    }
+                    if hasOther { Text("Other").tag(Optional(EpisodeQuery.Season.other)) }
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack {
+                Text(seasonTitle(query.resolvedSeason(in: episodes)))
+                Image(systemName: "chevron.up.chevron.down").font(.caption)
+            }
+            .font(.headline)
+            .frame(minHeight: 44)
+        }
+    }
+}
+
+private struct ShowHeader: View {
+    let show: Show
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Cover(artwork: show.artwork, radius: 8)
+                .frame(width: 160, height: 160)
+                .shadow(color: .black.opacity(0.15), radius: 14, y: 5)
+            Text(show.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            if let summary = show.shortDescription ?? show.fullDescription {
+                Text(summary).foregroundStyle(.secondary).lineLimit(3)
+                Button("More") { expanded = true }
+                    .buttonStyle(.borderless)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .sheet(isPresented: $expanded) {
+            NavigationStack {
+                ScrollView {
+                    Text(show.fullDescription ?? show.shortDescription ?? "")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle(show.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Close") { expanded = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 }
@@ -67,6 +172,7 @@ struct EpisodeListRow: View {
     let rows: [Episode]
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
+    @State private var summary: String?
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var statusHeight: CGFloat = 12
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -95,6 +201,9 @@ struct EpisodeListRow: View {
                         .font(.body.weight(started ? .regular : .semibold))
                         .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                         .foregroundStyle(played ? .secondary : .primary)
+                    if case .show = source, let summary {
+                        Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         if saved { statusIcon("bookmark.fill", height: statusHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.saved", defaultValue: "Saved"))) }
@@ -113,6 +222,10 @@ struct EpisodeListRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .task(id: episode.description) {
+            guard case .show = source else { return }
+            summary = episode.description.flatMap(StudioDescription.readableText)
+        }
         .accessibilityHint("Open episode details")
         .overlay(alignment: .bottomLeading) {
             EpisodePlaybackButton(episode: episode, source: source, following: { player.candidates(after: episode, from: source, in: rows) })

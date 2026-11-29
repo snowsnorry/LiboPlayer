@@ -51,7 +51,7 @@ struct EpisodeDetails: View {
     private func loadDescription() async {
         let archived = library.episodes[episode.showID]?.first { $0.id == episode.id }
         if let description = episode.description ?? archived?.description,
-           let text = Self.readableDescription(description) {
+           let text = StudioDescription.readableText(description) {
             summary = text
             return
         }
@@ -63,10 +63,13 @@ struct EpisodeDetails: View {
               owner == library.account,
               let description = try? await session.episodeDescription(episode.id),
               !Task.isCancelled, session === library.session else { return }
-        summary = Self.readableDescription(description)
+        summary = StudioDescription.readableText(description)
     }
 
-    private static func readableDescription(_ description: String) -> String? {
+}
+
+enum StudioDescription {
+    @MainActor static func readableText(_ description: String) -> String? {
         let htmlPattern = #"</?[a-zA-Z][^>]*>|&(?:[a-zA-Z]+|#\w+);"#
         guard description.range(of: htmlPattern, options: .regularExpression) != nil else { return description }
         // Keep paragraph and list structure, but remove tags and attributes that could load resources.

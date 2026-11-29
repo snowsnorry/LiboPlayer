@@ -5,6 +5,10 @@ struct Show: Codable, Identifiable, Hashable {
     let artwork: String?
     var lastEpisode: Double? = nil
 
+    var feedURL: URL? = nil
+    var shortDescription: String? = nil
+    var fullDescription: String? = nil
+
     static func recentlyUpdated(_ followed: [Self], archives: [String: [Episode]]) -> [Self] {
         followed.compactMap { show -> Self? in
             var result = show
@@ -39,6 +43,8 @@ struct Episode: Codable, Identifiable, Hashable {
     var track: String?
     var access: Access? = nil
     var description: String? = nil
+    var season: Int? = nil
+    var episodeNumber: Int? = nil
     enum Access: String, Codable { case subscription, guide }
 
     var offlineMetadata: Self {
@@ -114,13 +120,25 @@ struct ListeningHistory: Codable {
 
 struct EpisodeQuery: Codable, Hashable {
     enum Filter: String, Codable, CaseIterable { case all, unplayed, played }
+    enum Season: Codable, Hashable { case numbered(Int), other, latest }
+    var season: Season? = nil
     var title = ""
     var filter = Filter.all
 
+    func resolvedSeason(in episodes: [Episode]) -> Season? {
+        guard season == .latest else { return season }
+        let numbered = episodes.filter { $0.season != nil }
+        guard let newest = numbered.min(by: Episode.precedes), let number = newest.season,
+              numbered.contains(where: { $0.season != number }) else { return nil }
+        return .numbered(number)
+    }
+
     func results(in episodes: [Episode], isFinished: (Episode) -> Bool) -> [Episode] {
         let term = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if filter == .all && term.isEmpty { return episodes }
+        let season = resolvedSeason(in: episodes)
+        if season == nil && filter == .all && term.isEmpty { return episodes }
         return episodes.filter { episode in
+            if let season, season != (episode.season.map(Season.numbered) ?? .other) { return false }
             guard term.isEmpty || episode.name.localizedStandardContains(term) else { return false }
             switch filter {
             case .all: return true

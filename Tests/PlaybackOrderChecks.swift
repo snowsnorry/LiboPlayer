@@ -29,6 +29,16 @@ struct PlaybackOrderChecks {
         precondition(next(fresh, in: feed) == nil)
         let simultaneous = episode("z", show: "B", date: current.published)
         precondition(next(current, in: [current, simultaneous]) == simultaneous)
+        var older = fresh
+        older.season = 8
+        var newer = partial
+        newer.season = 2
+        let archive = [older, current, newer]
+        let latest = EpisodeQuery(season: .latest)
+        precondition(latest.results(in: archive, isFinished: { _ in false }) == [newer])
+        precondition(latest.results(in: [current, older], isFinished: { _ in false }) == [current, older])
+        precondition(latest.resolvedSeason(in: [current]) == nil)
+        precondition(EpisodeQuery().results(in: archive, isFinished: { _ in false }) == archive)
         try checkListeningFilters()
         print("Playback order, resume, listening status, history migration and title filters passed.")
     }
