@@ -18,8 +18,11 @@ private final class FixtureAPI: URLProtocol {
             precondition(bearer == nil)
             headers["Content-Type"] = "text/html"
             body = #"""
-            <script>let feeds=[{"id":"show","name":"Show","url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
-            <script>let fresh=[{"feed":"show","createdAt":{"_seconds":210}},{"feed":"show","createdAt":{"_seconds":200}},{"feed":"show","active":false,"createdAt":{"_seconds":500}}]</script>
+            <script>let feeds=[{"id":"show","name":"Show","top":true,"url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
+            <script>let fresh=[{"id":"first","feed":"show","createdAt":{"_seconds":210}},{"id":"second","feed":"show","createdAt":{"_seconds":200}},{"feed":"show","active":false,"createdAt":{"_seconds":500}}]</script>
+            <script>let customBlocks=[{"id":"new","name":"Changing title","listing":[{"item":"b"},{"item":"a"},{"item":"b"}]}]</script>
+            <script>let edChoice=[{"id":"paid","feed":"show","paid":true}]</script>
+            <script>let seasons=[{"id":"investigation","name":"Investigation","feed":"show","season":4}]</script>
             <script>let tags=[{"id":"t","name":"Technology"},{"id":"t","name":"Technology"},{"id":"unused","name":"Hidden","active":false}]</script>
             """#
         case ("GET", "/rss"):
@@ -90,6 +93,10 @@ struct StudioSessionChecks {
         let member = StudioCredential(token: "member-fixture", signedIn: true)
         let catalog = try await session.catalog(using: member)
         precondition(catalog.account == "123" && catalog.played == ["a"] && catalog.subscriptions["show"] == "sub")
+        let home = session.home
+        precondition(home.selections.first?.title == "Changing title" && home.selections.first?.episodeIDs == ["b", "a"])
+        precondition(home.weekly.map(\.id) == ["second", "first"] && home.editors.first?.id == "paid")
+        precondition(home.topIDs == ["show"] && home.investigations.first?.season == 4)
         let show = catalog.shows[0]
         precondition(session.credential?.accountID == "123")
         precondition(session.credential?.profile?.name == "Анна Ли")

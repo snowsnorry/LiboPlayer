@@ -1,16 +1,17 @@
 import SwiftUI
 
 private enum LibraryTab: String, CaseIterable, Codable {
-    case allShows, library, search
+    case home, library, search
     var title: LocalizedStringResource {
-        switch self { case .allShows: "All Shows"; case .library: "Library"; case .search: "Search" }
+        switch self { case .home: "Home"; case .library: "Library"; case .search: "Search" }
     }
     var icon: String {
-        switch self { case .allShows: "square.grid.2x2"; case .library: "rectangle.stack"; case .search: "magnifyingglass" }
+        switch self { case .home: "house"; case .library: "rectangle.stack"; case .search: "magnifyingglass" }
     }
 }
 
 enum LibraryRoute: Hashable {
+    case homeSection(HomeSection)
     case section(LibrarySection)
     case show(Show)
     case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
@@ -19,12 +20,13 @@ enum LibraryRoute: Hashable {
         switch self {
         case .show(let show): "show." + show.id
         case .section(let section): "section." + section.rawValue
-        case .episode: nil
+        case .episode, .homeSection: nil
         }
     }
 
     var reference: ScreenReference {
         switch self {
+        case .homeSection(let section): .homeSection(section)
         case .section(let section): .section(section)
         case .show(let show): .show(show.id)
         case .episode(let episode, let source, let context): .episode(episode.id, show: episode.showID, source: source, context: context)
@@ -33,6 +35,7 @@ enum LibraryRoute: Hashable {
 }
 
 enum ScreenReference: Codable, Equatable {
+    case homeSection(HomeSection)
     case section(LibrarySection)
     case show(String)
     case episode(String, show: String, source: QueueSource, context: EpisodeListContext? = nil)
@@ -40,7 +43,7 @@ enum ScreenReference: Codable, Equatable {
 
 private struct LastScreen: Codable, Equatable {
     enum Panel: String, Codable { case player, profile }
-    var tab = LibraryTab.allShows
+    var tab = LibraryTab.home
     var path: [ScreenReference] = []
     var query = ""
     var filters: [String: EpisodeQuery]?
@@ -70,7 +73,7 @@ struct LibraryScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.scenePhase) private var phase
-    @State private var tab = LibraryTab.allShows
+    @State private var tab = LibraryTab.home
     @State private var path = [LibraryRoute]()
     @State private var libraryPath = [LibraryRoute]()
     @State private var searchPath = [LibraryRoute]()
@@ -106,6 +109,10 @@ struct LibraryScreen: View {
             }
             .task(id: phase == .active ? library.account : nil) {
                 if phase == .active { await player.refreshListeningWhileActive() }
+            }
+            .task(id: HomeLoadKey(session: ObjectIdentifier(library.session), positions: Set(player.history.positions.keys))) {
+                player.useAccount(library.account)
+                await library.loadHomeItems(history: player.history)
             }
             .task(id: screenKey) { await restoreScreen() }
             .onChange(of: lastScreen) { _, screen in
@@ -185,7 +192,7 @@ struct LibraryScreen: View {
     @available(iOS 18.0, *)
     private var modernTabs: some View {
         TabView(selection: $tab) {
-            Tab("All Shows", systemImage: LibraryTab.allShows.icon, value: LibraryTab.allShows) { screen(for: .allShows) }
+            Tab("Home", systemImage: LibraryTab.home.icon, value: LibraryTab.home) { screen(for: .home) }
             Tab("Library", systemImage: LibraryTab.library.icon, value: LibraryTab.library) { screen(for: .library) }
             Tab(value: LibraryTab.search, role: .search) { screen(for: .search) }
         }
@@ -193,7 +200,7 @@ struct LibraryScreen: View {
 
     private func navigationPath(for item: LibraryTab) -> Binding<[LibraryRoute]> {
         switch item {
-        case .allShows: $path
+        case .home: $path
         case .library: $libraryPath
         case .search: $searchPath
         }
@@ -212,6 +219,12 @@ struct LibraryScreen: View {
             tabRoot(for: item)
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
+                    case .homeSection(.allShows):
+                        allShowsGrid
+                            .searchable(text: $showSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search show titles")
+                            .leadingTitle(Text("All Shows"), reserveActionSpace: false)
+                    case .homeSection(let section):
+                        HomePage(section: section, signIn: { login = true }, navigate: { path.append($0) })
                     case .show(let show):
                         ShowScreen(episodeQuery: episodeQuery(for: item, key: "show." + show.id), show: show, signIn: { login = true }) { episode, context in
                             navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
@@ -239,13 +252,12 @@ struct LibraryScreen: View {
 
     @ViewBuilder private func tabRoot(for item: LibraryTab) -> some View {
         switch item {
-        case .allShows:
+        case .home:
             Group {
-                if library.ready { allShowsGrid }
-                else { catalogLoading }
+                if library.ready {
+                    HomePage(section: nil, signIn: { login = true }, navigate: { path.append($0) })
+                } else { catalogLoading }
             }
-            .searchable(text: $showSearch, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Search show titles")
             .tabRootTitle(item.title)
             .toolbar { profileToolbarItem }
         case .library:
@@ -320,7 +332,7 @@ struct LibraryScreen: View {
 
     private var lastScreen: LastScreen {
         LastScreen(tab: tab, path: navigationPath(for: tab).wrappedValue.map(\.reference),
-                   query: tab == .search ? catalogSearch : tab == .allShows ? showSearch : "",
+                   query: tab == .search ? catalogSearch : tab == .home ? showSearch : "",
                    filters: filters[tab], panel: showingProfile ? .profile : player.expanded ? .player : nil)
     }
 
@@ -337,7 +349,7 @@ struct LibraryScreen: View {
                 path = []
                 libraryPath = []
                 searchPath = []
-                tab = .allShows
+                tab = .home
                 catalogSearch = ""
                 showSearch = ""
                 showingProfile = false
@@ -348,7 +360,19 @@ struct LibraryScreen: View {
         }
         let initial = lastScreen
         let data = UserDefaults.standard.data(forKey: key)
-        var screen = data.flatMap { try? JSONDecoder().decode(LastScreen.self, from: $0) } ?? LastScreen()
+        var screen = LastScreen()
+        if let data {
+            if let saved = try? JSONDecoder().decode(LastScreen.self, from: data) { screen = saved }
+            else if var legacy = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    legacy["tab"] as? String == "allShows" {
+                legacy["tab"] = LibraryTab.home.rawValue
+                if let updated = try? JSONSerialization.data(withJSONObject: legacy),
+                   var saved = try? JSONDecoder().decode(LastScreen.self, from: updated) {
+                    saved.path.insert(.homeSection(.allShows), at: 0)
+                    screen = saved
+                }
+            }
+        }
         var routes: [LibraryRoute] = []
         do {
             if !library.ready && (screen.tab == .search || screen.path.contains(.section(.following))) {
@@ -373,7 +397,7 @@ struct LibraryScreen: View {
         tab = screen.tab
         navigationPath(for: tab).wrappedValue = routes
         if tab == .search { catalogSearch = screen.query }
-        if tab == .allShows { showSearch = screen.query }
+        if tab == .home { showSearch = screen.query }
         showingProfile = screen.panel == .profile
         player.expanded = screen.panel == .player
         saveScreen(screen)
@@ -381,6 +405,11 @@ struct LibraryScreen: View {
 
     private func resolve(_ reference: ScreenReference, tab: LibraryTab) async throws -> LibraryRoute {
         switch reference {
+        case .homeSection(let section):
+            guard tab == .home else { throw LibraryError.missingResource }
+            let session = try await library.sessionForRequest()
+            guard section.exists(in: session.home) else { throw LibraryError.missingResource }
+            return .homeSection(section)
         case .section(let section):
             guard tab == .library else { throw LibraryError.missingResource }
             return .section(section)
@@ -406,10 +435,11 @@ struct LibraryScreen: View {
     }
 
     private func browseShows() {
-        path = []
-        tab = .allShows
+        path = [.homeSection(.allShows)]
+        tab = .home
     }
 
+    private struct HomeLoadKey: Equatable { let session: ObjectIdentifier; let positions: Set<String> }
     private struct ArchiveKey: Equatable { let session: ObjectIdentifier; let shows: [String]; let retry: Int }
 }
 

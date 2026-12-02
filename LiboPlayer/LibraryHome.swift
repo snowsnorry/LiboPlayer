@@ -2,21 +2,27 @@ import SwiftUI
 import UIKit
 
 extension View {
-    func leadingTitle(_ title: some View) -> some View {
-        modifier(LeadingNavigationTitle(title: title))
+    func leadingTitle(_ title: some View, reserveActionSpace: Bool = true) -> some View {
+        modifier(LeadingNavigationTitle(title: title, reserveActionSpace: reserveActionSpace))
     }
 }
 
 private struct LeadingNavigationTitle<Title: View>: ViewModifier {
     let title: Title
+    let reserveActionSpace: Bool
     @State private var width: CGFloat = 0
 
-    func body(content: Content) -> some View {
-        // Leave room for the native back button, two actions, and their navigation bar margins.
-        let heading = title.font(.headline).foregroundStyle(.primary).lineLimit(1)
-            .frame(maxWidth: width > 0 ? max(44, width / 2 - 48) : 128, alignment: .leading)
+    private var heading: some View {
+        // A leading toolbar item can propose only an icon's width. Use the title's
+        // intrinsic width up to the space available beside the navigation controls.
+        let available = reserveActionSpace ? width / 2 - 48 : width - 88
+        return title.font(.headline).foregroundStyle(.primary).lineLimit(1)
+            .frame(maxWidth: width > 0 ? max(44, available) : 128, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    func body(content: Content) -> some View {
         content
             // Loading indicators have an intrinsic width smaller than the navigation bar.
             .frame(maxWidth: .infinity)

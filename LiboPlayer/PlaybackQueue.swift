@@ -2,7 +2,8 @@ import Foundation
 
 enum EpisodeListContext: Codable, Hashable {
     case catalog(EpisodeQuery)
-    case searchResults([Episode])
+    case searchResults([Episode]) // Previously saved search screens
+    case orderedResults([Episode])
 }
 
 enum PlaybackQueueSection: String {

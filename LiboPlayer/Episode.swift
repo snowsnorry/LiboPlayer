@@ -45,6 +45,7 @@ struct Episode: Codable, Identifiable, Hashable {
     var description: String? = nil
     var season: Int? = nil
     var episodeNumber: Int? = nil
+    var studioSeasonID: String? = nil
     enum Access: String, Codable { case subscription, guide }
 
     var offlineMetadata: Self {
@@ -69,6 +70,8 @@ struct Episode: Codable, Identifiable, Hashable {
 
 struct ListeningHistory: Codable {
     var positions: [String: Double] = [:]
+    var recentIDs: [String]?
+    var resumeEpisodes: [String: Episode]?
     var completed: Set<String> = []
     // Older histories contain only positions and completed IDs.
     private var unplayed: Set<String>?
@@ -99,10 +102,31 @@ struct ListeningHistory: Codable {
         return value.isFinite && value > 0 && (episode.duration <= 0 || value < episode.duration) ? value : 0
     }
 
+    mutating func record(_ seconds: Double, for episode: Episode) {
+        guard seconds > 0 else {
+            removePosition(episode.id)
+            return
+        }
+        positions[episode.id] = seconds
+        if resumeEpisodes == nil { resumeEpisodes = [:] }
+        if resumeEpisodes?[episode.id] == nil { resumeEpisodes?[episode.id] = episode.offlineMetadata }
+        if recentIDs?.first != episode.id {
+            if recentIDs == nil { recentIDs = [] }
+            recentIDs?.removeAll { $0 == episode.id }
+            recentIDs?.insert(episode.id, at: 0)
+        }
+    }
+
+    private mutating func removePosition(_ id: String) {
+        positions.removeValue(forKey: id)
+        resumeEpisodes?.removeValue(forKey: id)
+        recentIDs?.removeAll { $0 == id }
+    }
+
     mutating func finish(_ id: String) {
         unplayed?.remove(id)
         completed.insert(id)
-        positions.removeValue(forKey: id)
+        removePosition(id)
     }
 
     mutating func markUnplayed(_ id: String) {
@@ -114,7 +138,7 @@ struct ListeningHistory: Codable {
     mutating func clearLocalStatus(_ id: String) {
         completed.remove(id)
         unplayed?.remove(id)
-        positions.removeValue(forKey: id)
+        removePosition(id)
     }
 }
 

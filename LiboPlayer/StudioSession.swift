@@ -66,6 +66,7 @@ final class StudioSession {
     private let transport: URLSession
     private(set) var credential: StudioCredential?
     private(set) var isAvailable = false
+    private(set) var home = StudioHome()
     private var paid = false
     private var guide = false
 
@@ -143,10 +144,18 @@ final class StudioSession {
         }
         let subscriptions = try await readSubscriptions()
         let page = try await request([])
-        let shows = try StudioPayload.shows(from: page)
-        let categories = try StudioPayload.categories(from: page)
-        paid = StudioPayload.flag(user["paid"])
-        guide = StudioPayload.flag(user["guide"])
+        let paidAccess = StudioPayload.flag(user["paid"])
+        let guideAccess = StudioPayload.flag(user["guide"])
+        let (shows, categories, parsedHome) = try await Task.detached(priority: .userInitiated) {
+            let shows = try StudioPayload.shows(from: page)
+            let categories = try StudioPayload.categories(from: page)
+            let home = StudioPayload.home(from: page, paid: paidAccess, guide: guideAccess)
+            return (shows, categories, home)
+        }.value
+        try Task.checkCancellation()
+        paid = paidAccess
+        guide = guideAccess
+        home = parsedHome
         isAvailable = true
         Logger(subsystem: "app.liboplayer.ios", category: "StudioSession").notice("Native catalog loaded")
         return Catalog(account: account, shows: shows, categories: categories, subscriptions: subscriptions,
@@ -215,6 +224,13 @@ final class StudioSession {
 
     func episodeDescription(_ id: String) async throws -> String? {
         StudioPayload.description(in: try await item(id))
+    }
+
+    func episode(id: String) async throws -> Episode {
+        let row = try await item(id)
+        guard let episode = StudioPayload.episodes([row], showID: nil, paid: paid, guide: guide).first,
+              episode.id == id else { throw LibraryError.missingResource }
+        return episode
     }
 
     private func item(_ id: String) async throws -> StudioPayload.Row {

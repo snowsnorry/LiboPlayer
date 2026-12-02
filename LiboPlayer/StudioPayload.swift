@@ -1,5 +1,49 @@
 import Foundation
 
+enum HomeSection: Codable, Hashable {
+    case listening, selection(String), editors, investigations, investigation(String), weekly, top, allShows
+
+    func exists(in home: StudioHome) -> Bool {
+        switch self {
+        case .selection(let id): home.selections.contains { $0.id == id }
+        case .investigation(let id): home.investigations.contains { $0.id == id }
+        default: true
+        }
+    }
+
+    func title(in home: StudioHome) -> String {
+        switch self {
+        case .listening: String(localized: "Continue Listening")
+        case .selection(let id): home.selections.first { $0.id == id }?.title ?? ""
+        case .editors: String(localized: "Editors’ Picks")
+        case .investigations: String(localized: "Editorial Investigations")
+        case .investigation(let id): home.investigations.first { $0.id == id }?.title ?? ""
+        case .weekly: String(localized: "New This Week")
+        case .top: String(localized: "Top This Month")
+        case .allShows: String(localized: "All Shows")
+        }
+    }
+}
+
+struct StudioHome: Codable {
+    struct Selection: Identifiable, Codable {
+        let id, title: String
+        let episodeIDs: [String]
+    }
+
+    struct Investigation: Identifiable, Codable {
+        let id, title, showID: String
+        let season: Int
+        let artwork: String?
+    }
+
+    var selections: [Selection] = []
+    var investigations: [Investigation] = []
+    var editors: [Episode] = []
+    var weekly: [Episode] = []
+    var topIDs: [String] = []
+}
+
 enum StudioPayload {
     typealias Row = [String: Any]
 
@@ -75,6 +119,27 @@ enum StudioPayload {
         }
     }
 
+    static func home(from data: Data, paid: Bool, guide: Bool) -> StudioHome {
+        func rows(_ key: String) -> [Row] { (try? embeddedRows(key, in: data)) ?? [] }
+        var result = StudioHome()
+        result.selections = rows("customBlocks").compactMap { row in
+            guard row["active"] as? Bool != false, let id = identifier(row["id"]),
+                  let title = text(row["name"]) else { return nil }
+            var seen = Set<String>()
+            let ids = (row["listing"] as? [Row] ?? []).compactMap { identifier($0["item"]) }.filter { seen.insert($0).inserted }
+            return StudioHome.Selection(id: id, title: title, episodeIDs: ids)
+        }
+        result.investigations = rows("seasons").compactMap { row in
+            guard row["active"] as? Bool != false, let id = identifier(row["id"]), let title = text(row["name"]),
+                  let feed = identifier(row["feed"]), let season = identifier(row["season"]).flatMap(Int.init) else { return nil }
+            return StudioHome.Investigation(id: id, title: title, showID: feed, season: season, artwork: artwork(row, fallback: "pic"))
+        }
+        result.editors = episodes(rows("edChoice"), showID: nil, paid: paid, guide: guide)
+        result.weekly = episodes(Array(rows("fresh").reversed().prefix(7)), showID: nil, paid: paid, guide: guide)
+        result.topIDs = rows("feeds").filter { flag($0["top"]) }.compactMap { identifier($0["id"]) }
+        return result
+    }
+
     static func categories(from data: Data) throws -> [StudioCategory] {
         var seen = Set<String>()
         return try (embeddedRows("tags", in: data) ?? []).compactMap { row in
@@ -112,7 +177,8 @@ enum StudioPayload {
                            access: flag(row["paid"]) ? (flag(row["audioguide"]) ? .guide : .subscription) : nil,
                            description: description(in: row),
                            season: identifier(row["season"]).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil },
-                           episodeNumber: identifier(row["episode"]).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil })
+                           episodeNumber: identifier(row["episode"]).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil },
+                           studioSeasonID: identifier(row["seasonId"]))
         }
         if showID != nil { fillSeasonGaps(in: &episodes) }
         return episodes

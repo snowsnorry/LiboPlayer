@@ -3,6 +3,44 @@ import Observation
 
 @Observable @MainActor
 final class PodcastLibrary {
+    private(set) var homeItems: [String: Episode] = [:]
+    private(set) var missingHomeItems = Set<String>()
+
+    func loadHomeItems(history: ListeningHistory) async {
+        let source = session
+        guard source.isAvailable else { return }
+        let home = source.home
+        var known = homeItems
+        for row in home.weekly + home.editors + collection.saved + collection.downloaded {
+            known[row.id] = source.withCurrentAccess(row)
+        }
+        let ids = Set(home.selections.flatMap(\.episodeIDs)).union(history.positions.keys)
+        for id in ids where known[id] == nil {
+            if let cached = history.resumeEpisodes?[id] { known[id] = source.withCurrentAccess(cached) }
+        }
+        homeItems = known
+        missingHomeItems = []
+        var remaining = ids.filter { known[$0] == nil }.makeIterator()
+        await withTaskGroup(of: (String, Episode?).self) { group in
+            func enqueue(_ id: String) {
+                group.addTask { (id, try? await source.episode(id: id)) }
+            }
+            for _ in 0..<4 {
+                if let id = remaining.next() { enqueue(id) }
+            }
+            for await (id, row) in group {
+                guard !Task.isCancelled, source === session else { group.cancelAll(); return }
+                if let row { homeItems[id] = row } else { missingHomeItems.insert(id) }
+                if let next = remaining.next() { enqueue(next) }
+            }
+        }
+        #if os(watchOS)
+        if source === session, !Task.isCancelled {
+            watchCache.store(homeItems.filter { ids.contains($0.key) }.mapValues(\.offlineMetadata), key: "homeItems")
+        }
+        #endif
+    }
+
     private(set) var shows: [Show] = []
     private var currentCredential: StudioCredential?
     var account: String? { currentCredential?.accountID }
@@ -37,8 +75,48 @@ final class PodcastLibrary {
         #endif
     }
 
+    var home: StudioHome {
+        #if os(watchOS)
+        if !session.isAvailable { return cachedHome ?? StudioHome() }
+        #endif
+        return session.home
+    }
+
+    var topShows: [Show] {
+        let index = Dictionary(shows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return home.topIDs.compactMap { index[$0] }
+    }
+
+    private func listeningRows(_ player: PodcastPlayer) -> [Episode] {
+        let history = player.history
+        let recent = history.recentIDs ?? []
+        let older = Set(history.positions.keys).subtracting(recent).sorted()
+        return (recent + older).compactMap { id in
+            guard let item = homeItems[id] ?? history.resumeEpisodes?[id] ?? (player.current?.id == id ? player.current : nil),
+                  history.resume(item) > 0, !player.isFinished(item) else { return nil }
+            return session.isAvailable ? session.withCurrentAccess(item) : item
+        }
+    }
+
+    func homeEpisodes(for section: HomeSection, player: PodcastPlayer) -> [Episode] {
+        switch section {
+        case .listening: listeningRows(player)
+        case .editors: home.editors
+        case .weekly: home.weekly
+        case .selection(let id): home.selections.first { $0.id == id }?.episodeIDs.compactMap { homeItems[$0] } ?? []
+        case .investigation(let id):
+            if let season = home.investigations.first(where: { $0.id == id }) {
+                episodes[season.showID]?.filter { episode in
+                    episode.studioSeasonID.map { $0 == season.id } ?? (episode.season == season.season)
+                } ?? []
+            } else { [] }
+        default: []
+        }
+    }
+
     var followedShows: [Show] { shows.filter { subscriptions[$0.id] != nil } }
     #if os(watchOS)
+    private var cachedHome: StudioHome?
     private var cachedArchives = Set<String>()
     private var watchCache: WatchCatalogCache { WatchCatalogCache(account: account) }
 
@@ -47,6 +125,8 @@ final class PodcastLibrary {
     func restoreWatchCatalog() -> Bool {
         guard let cached = watchCache.read(Catalog.self, key: "catalog"), cached.account == account else { return false }
         if !ready {
+            cachedHome = watchCache.read(StudioHome.self, key: "home")
+            homeItems = watchCache.read([String: Episode].self, key: "homeItems") ?? [:]
             shows = cached.shows
             subscriptions = cached.subscriptions
             if serverPlayed == nil { serverPlayed = Set(cached.played) }
@@ -162,6 +242,8 @@ final class PodcastLibrary {
         pending.values.forEach { $0.cancel() }
         pending.removeAll()
         session = StudioSession()
+        homeItems = [:]
+        missingHomeItems = []
         if account != credential?.accountID {
             collection = EpisodeCollection(account: credential?.accountID)
         }
@@ -176,6 +258,7 @@ final class PodcastLibrary {
         // On iPhone the shows come from the public home page.
         // Keep them visible while a guest session is being established.
         #if os(watchOS)
+        cachedHome = nil
         shows = []
         ready = false
         cachedArchives.removeAll()
@@ -197,6 +280,8 @@ final class PodcastLibrary {
             for task in pending.values { task.cancel() }
             pending.removeAll()
             session = candidate
+            homeItems = [:]
+            missingHomeItems = []
             episodes.removeAll()
             shows = catalog.shows
             if account != catalog.account {
@@ -208,6 +293,10 @@ final class PodcastLibrary {
             catch { message = error.localizedDescription }
             #if os(watchOS)
             cachedArchives.removeAll()
+            var offlineHome = candidate.home
+            offlineHome.editors = offlineHome.editors.map(\.offlineMetadata)
+            offlineHome.weekly = offlineHome.weekly.map(\.offlineMetadata)
+            watchCache.store(offlineHome, key: "home")
             watchCache.store(catalog, key: "catalog")
             #endif
             subscriptions = catalog.subscriptions

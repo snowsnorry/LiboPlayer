@@ -3,6 +3,7 @@ import Foundation
 
 /// Evictable browsing metadata. The account's downloads and bookmarks live in Application Support.
 struct WatchCatalogCache {
+    private static let writer = DispatchQueue(label: "app.liboplayer.watch.catalog-cache", qos: .utility)
     private let directory: URL
 
     init(account: String?) {
@@ -19,9 +20,11 @@ struct WatchCatalogCache {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    func store<T: Encodable>(_ value: T, key: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: directory.appending(component: Self.key(key)), options: .atomic)
+    func store<T: Encodable & Sendable>(_ value: T, key: String) {
+        Self.writer.async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? data.write(to: directory.appending(component: Self.key(key)), options: .atomic)
+        }
     }
 }

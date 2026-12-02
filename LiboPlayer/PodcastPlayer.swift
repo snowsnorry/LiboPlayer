@@ -6,7 +6,9 @@ import UIKit
 enum QueueSource: Codable, Hashable {
     case latestEpisodes, saved, downloaded, show(String)
     #if os(iOS)
-    case search
+    case search, home
+    #else
+    case homeList([Episode])
     #endif
 }
 
@@ -199,7 +201,7 @@ final class PodcastPlayer {
         lastSave = seconds
         saveSession()
         if !isFinished(current) {
-            history.positions[current.id] = seconds
+            history.record(seconds, for: current)
             persist()
         }
     }
@@ -222,8 +224,10 @@ final class PodcastPlayer {
 
     func catalogContinuation(after episode: Episode, from source: QueueSource,
                              context: EpisodeListContext? = nil) -> [Episode] {
-        if case .searchResults(let results) = context {
-            return candidates(after: episode, from: .search, in: results)
+        switch context {
+        case .searchResults(let results), .orderedResults(let results):
+            return candidates(after: episode, from: source, in: results)
+        default: break
         }
         let rows: [Episode]
         switch source {
@@ -231,7 +235,7 @@ final class PodcastPlayer {
         case .show(let id): rows = library.episodes[id] ?? []
         case .saved: rows = library.collection.saved
         case .downloaded: rows = library.collection.downloaded
-        case .search: rows = []
+        case .search, .home: rows = []
         }
         if case .catalog(let query) = context {
             return candidates(after: episode, from: source, in: query.results(in: rows, isFinished: isFinished))
@@ -419,6 +423,7 @@ final class PodcastPlayer {
             do {
                 let ordered: [Episode]
                 switch source {
+                case .homeList(let items): ordered = items
                 case .saved: ordered = library.collection.saved
                 case .downloaded: ordered = library.collection.downloaded
                 case .latestEpisodes:
@@ -429,7 +434,13 @@ final class PodcastPlayer {
                     ordered = library.episodes[id] ?? []
                 }
                 try Task.checkCancellation()
-                if let next = Episode.next(after: current, in: ordered, finished: isFinished) {
+                let next: Episode?
+                if case .homeList = source, let index = ordered.firstIndex(where: { $0.id == current.id }) {
+                    next = ordered.dropFirst(index + 1).first { !$0.locked && !isFinished($0) }
+                } else {
+                    next = Episode.next(after: current, in: ordered, finished: isFinished)
+                }
+                if let next {
                     start(next, from: source)
                 } else {
                     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -520,7 +531,7 @@ final class PodcastPlayer {
             #if os(iOS)
             saveSession()
             if !isFinished(current) {
-                history.positions[current.id] = position
+                history.record(position, for: current)
                 persist()
             }
             #endif

@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum WatchRoute: Hashable {
+    case home, homeSection(HomeSection)
     case allShows, library, search, following, show(Show)
     case saved, downloaded, latest, account
     case actions(Episode)
@@ -22,7 +23,7 @@ struct WatchHome: View {
         NavigationStack(path: $navigation.path) {
             List {
                 link("Account & Sync", "person.crop.circle", .account)
-                link("All Shows", "square.grid.2x2", .allShows)
+                link("Home", "house", .home)
                 link("Library", "rectangle.stack", .library)
                 link("Search", "magnifyingglass", .search)
             }
@@ -49,6 +50,8 @@ struct WatchHome: View {
 
     @ViewBuilder private func destination(_ route: WatchRoute) -> some View {
         switch route {
+        case .home: WatchHomeSections(section: nil)
+        case .homeSection(let section): WatchHomeSections(section: section)
         case .allShows, .following, .latest, .show:
             WatchCatalog(route: route)
         case .library:
@@ -186,10 +189,19 @@ struct WatchShowRow: View {
     let show: Show
     var body: some View {
         NavigationLink(value: WatchRoute.show(show)) {
-            HStack {
-                WatchArt(address: show.artwork, size: 34)
-                Text(show.name).lineLimit(2)
-            }
+            WatchCatalogLabel(title: show.name, artwork: show.artwork)
         }.accessibilityIdentifier("watch-show")
+    }
+}
+
+struct WatchCatalogLabel: View {
+    let title: String
+    let artwork: String?
+
+    var body: some View {
+        HStack {
+            WatchArt(address: artwork, size: 34)
+            Text(title).lineLimit(2)
+        }
     }
 }
