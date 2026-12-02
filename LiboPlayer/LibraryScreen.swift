@@ -230,7 +230,9 @@ struct LibraryScreen: View {
                             navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
                         }
                     case .episode(let episode, let source, let context):
-                        EpisodeDetails(episode: episode, source: source, context: context)
+                        EpisodeDetails(episode: episode, source: source, context: context) { show in
+                            navigationPath(for: item).wrappedValue.append(.show(show))
+                        }
                     case .section(let section):
                         Group {
                             switch section {

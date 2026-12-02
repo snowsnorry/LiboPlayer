@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 
 struct EpisodeDetails: View {
-    @Environment(PodcastPlayer.self) private var player
     @Environment(PodcastLibrary.self) private var library
     let episode: Episode
     let source: QueueSource
     let context: EpisodeListContext?
+    let openShow: (Show) -> Void
     @State private var summary: AttributedString?
     @State private var loadingDescription = false
 
@@ -41,8 +41,11 @@ struct EpisodeDetails: View {
         .leadingTitle(Text("Episode"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu { QueueMenuActions(episode: episode) } label: { Label("Queue", systemImage: "list.bullet") }
-                    .disabled(episode.locked || player.current?.id == episode.id)
+                Menu {
+                    EpisodeMenuActions(episode: episode, openDetails: nil, openShow: openShow)
+                } label: {
+                    Label("More", systemImage: "ellipsis")
+                }
             }
         }
         .task(id: episode.id) { await loadDescription() }

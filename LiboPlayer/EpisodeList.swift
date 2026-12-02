@@ -304,7 +304,7 @@ struct EpisodeListRow: View {
 struct EpisodeMenuActions: View {
     @Environment(PodcastLibrary.self) private var library
     let episode: Episode
-    let openDetails: () -> Void
+    let openDetails: (() -> Void)?
     let openShow: ((Show) -> Void)?
 
     var body: some View {
@@ -319,7 +319,9 @@ struct EpisodeMenuActions: View {
         QueueMenuActions(episode: episode)
         EpisodePlayedButton(episode: episode)
         Divider()
-        Button("Go to Episode", systemImage: "info.square", action: openDetails)
+        if let openDetails {
+            Button("Go to Episode", systemImage: "info.square", action: openDetails)
+        }
         if let openShow, let show = library.show(for: episode) {
             Button("Go to Show", systemImage: "dot.radiowaves.left.and.right") { openShow(show) }
         }
