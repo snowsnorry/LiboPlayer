@@ -184,14 +184,13 @@ struct HomePage: View {
                 if section == .allShows { Image(systemName: "square.grid.2x2").foregroundStyle(.tint) }
                 CountedHeading(title: title, count: count)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tint)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.horizontal)
             .accessibilityLabel(Text(verbatim: "\(title), \(count)")).accessibilityAddTraits(.isHeader)
     }
 }
 
-// An inline attachment lets the count follow the last word even in a multiline heading.
+// Keep the count and disclosure arrow together when a heading wraps.
 private struct CountedHeading: UIViewRepresentable {
     let title: String
     let count: Int
@@ -216,13 +215,25 @@ private struct CountedHeading: UIViewRepresentable {
         let size = number.size()
         let height = ceil(digitSize * 16 / 11)
         let bounds = CGRect(x: 0, y: 0, width: max(height, ceil(size.width + digitSize * 0.72)), height: height)
+        let symbol = UIImage.SymbolConfiguration(pointSize: titleSize * 0.65, weight: .semibold)
+        let arrow = UIImage(systemName: "chevron.forward", withConfiguration: symbol)?
+            .withTintColor(label.tintColor.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+        let gap: CGFloat = 5
+        let rtl = label.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let attachmentWidth = bounds.width + (arrow.map { gap + $0.size.width } ?? 0)
+        let attachmentSize = CGSize(width: attachmentWidth, height: max(height, arrow?.size.height ?? 0))
+        let badgeBounds = bounds.offsetBy(dx: rtl ? attachmentWidth - bounds.width : 0,
+                                          dy: (attachmentSize.height - height) / 2)
         let badge = NSTextAttachment()
-        badge.image = UIGraphicsImageRenderer(size: bounds.size).image { _ in
+        badge.image = UIGraphicsImageRenderer(size: attachmentSize).image { _ in
             UIColor.tertiarySystemFill.resolvedColor(with: traits).setFill()
-            UIBezierPath(roundedRect: bounds, cornerRadius: height * 0.3).fill()
-            number.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (height - size.height) / 2))
+            UIBezierPath(roundedRect: badgeBounds, cornerRadius: height * 0.3).fill()
+            number.draw(at: CGPoint(x: badgeBounds.midX - size.width / 2, y: badgeBounds.midY - size.height / 2))
+            if let arrow {
+                arrow.draw(at: CGPoint(x: rtl ? 0 : bounds.maxX + gap, y: (attachmentSize.height - arrow.size.height) / 2))
+            }
         }
-        badge.bounds = bounds.offsetBy(dx: 0, dy: (font.capHeight - height) / 2)
+        badge.bounds = CGRect(origin: CGPoint(x: 0, y: (font.capHeight - attachmentSize.height) / 2), size: attachmentSize)
         let heading = NSMutableAttributedString(string: title + "\u{00a0}", attributes: [.font: font, .foregroundColor: UIColor.label])
         heading.append(NSAttributedString(attachment: badge))
         label.attributedText = heading
