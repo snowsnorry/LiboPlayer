@@ -106,6 +106,7 @@ private struct WatchSectionLabel: View {
     let count: Int
     @Environment(\.displayScale) private var scale
     @ScaledMetric(relativeTo: .caption2) private var digitSize = 11.0
+    @ScaledMetric(relativeTo: .body) private var badgeDrop: CGFloat = 2.5
 
     private static let badges = NSCache<NSString, CGImage>()
 
@@ -127,7 +128,8 @@ private struct WatchSectionLabel: View {
     var body: some View {
         Group {
             if let bitmap = badgeImage {
-                let badge = Image(decorative: bitmap, scale: scale)
+                // Inline images sit on the baseline. Lower the badge to center it beside the letters.
+                let badge = Text(Image(decorative: bitmap, scale: scale)).baselineOffset(-badgeDrop)
                 Text("\(title)\u{00a0}\(badge)")
             } else {
                 Text("\(title) \(count)")
