@@ -17,12 +17,12 @@
 		2000000000000000000000CE /* LiboPlayer/StudioCredential.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006A /* LiboPlayer/StudioCredential.swift */; };
 		2000000000000000000000CF /* LiboPlayer/EpisodeAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */; };
 		2000000000000000000000D0 /* LiboPlayer/CloudNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006C /* LiboPlayer/CloudNotifications.swift */; };
-		200000000000000000000E02 /* LiboPlayer/CloudCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */; };
-		200000000000000000000E01 /* LiboPlayer/CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F01 /* LiboPlayer/CloudStore.swift */; };
-		200000000000000000000E00 /* LiboPlayer/CloudProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */; };
 		2000000000000000000000D1 /* LiboPlayer/Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006D /* LiboPlayer/Localizable.xcstrings */; };
 		2000000000000000000000D2 /* LiboPlayer/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006E /* LiboPlayer/Assets.xcassets */; };
 		2000000000000000000000D3 /* LiboPlayer/StudioDescription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006F /* LiboPlayer/StudioDescription.swift */; };
+		200000000000000000000E00 /* LiboPlayer/CloudProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */; };
+		200000000000000000000E01 /* LiboPlayer/CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F01 /* LiboPlayer/CloudStore.swift */; };
+		200000000000000000000E02 /* LiboPlayer/CloudCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,12 +61,12 @@
 		20000000000000000000006A /* LiboPlayer/StudioCredential.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioCredential.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/EpisodeAudio.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006C /* LiboPlayer/CloudNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudNotifications.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudCoordinator.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000F01 /* LiboPlayer/CloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudStore.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudProbe.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006D /* LiboPlayer/Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = LiboPlayer/Localizable.xcstrings; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006E /* LiboPlayer/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = LiboPlayer/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006F /* LiboPlayer/StudioDescription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioDescription.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudProbe.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F01 /* LiboPlayer/CloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudStore.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudCoordinator.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -357,6 +357,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = LiboCloud.entitlements;
 				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YDNG3534J9;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -379,6 +380,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = LiboCloud.entitlements;
 				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YDNG3534J9;
 				GENERATE_INFOPLIST_FILE = YES;
