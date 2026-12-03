@@ -501,8 +501,28 @@ struct Cover: View {
     var body: some View {
         Rectangle().fill(.quaternary).aspectRatio(1, contentMode: .fit)
             .overlay {
-                AsyncImage(url: artwork.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() }
-                    placeholder: { Image(systemName: "waveform").foregroundStyle(.secondary) }
+                CoverImage(url: artwork.flatMap(URL.init(string:))).id(artwork)
             }.clipShape(RoundedRectangle(cornerRadius: radius)).accessibilityHidden(true)
+    }
+}
+
+private struct CoverImage: View {
+    let url: URL?
+    @State private var retriedCancellation = false
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else {
+                let cancelled = (phase.error as? URLError)?.code == .cancelled
+                Image(systemName: "waveform").foregroundStyle(.secondary)
+                    .task(id: cancelled) {
+                        if cancelled && !Task.isCancelled { retriedCancellation = true }
+                    }
+            }
+        }
+        .id(retriedCancellation)
+        .onDisappear { retriedCancellation = false }
     }
 }

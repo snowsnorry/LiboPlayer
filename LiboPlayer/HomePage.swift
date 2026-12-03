@@ -116,10 +116,12 @@ struct HomePage: View {
             shelf(section, count: total) {
                 rail {
                     ForEach(episodes) { episode in
+                        let artwork = episode.artwork ?? library.show(for: episode)?.artwork
+                            ?? player.currentShow.flatMap { $0.id == episode.showID ? $0.artwork : nil }
                         VStack(alignment: .leading, spacing: 5) {
                             ZStack(alignment: .bottomTrailing) {
                                 Button { details(episode, episodes) } label: {
-                                    Cover(artwork: episode.artwork ?? library.show(for: episode)?.artwork, radius: 10)
+                                    Cover(artwork: artwork, radius: 10)
                                 }.accessibilityLabel(episode.name)
                                 if section == .listening {
                                     Button {
