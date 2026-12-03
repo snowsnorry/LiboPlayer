@@ -29,6 +29,7 @@ final class PodcastPlayer {
     private let library: PodcastLibrary
     @ObservationIgnored private let engine = AVPlayer()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var audioSessionTask: Task<Void, Error>?
     @ObservationIgnored private var listeningSync: Task<Void, Never>?
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
     @ObservationIgnored private var nowPlayingArtwork: MPMediaItemArtwork?
@@ -123,7 +124,7 @@ final class PodcastPlayer {
         queue = PlaybackQueue()
         #endif
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        setAudioSession(active: false)
     }
 
     private func applyProgress(_ entry: CloudEntry) {
@@ -222,7 +223,7 @@ final class PodcastPlayer {
             position = played ? duration : 0
             saveSession()
             publishNowPlaying()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            setAudioSession(active: false)
         }
         synchronizeListening()
     }
@@ -436,13 +437,8 @@ final class PodcastPlayer {
                 else if let streamURL = episode.streamURL { url = streamURL }
                 else { url = try await library.sessionForRequest().stream(for: episode) }
                 try Task.checkCancellation()
-                #if os(watchOS)
-                try await activateWatchAudio()
-                #else
-                let audio = AVAudioSession.sharedInstance()
-                try audio.setCategory(.playback, mode: .spokenAudio)
-                try audio.setActive(true)
-                #endif
+                try await setAudioSession(active: true).value
+                try Task.checkCancellation()
                 let item = AVPlayerItem(url: url)
                 engine.replaceCurrentItem(with: item)
                 observe(item)
@@ -514,7 +510,7 @@ final class PodcastPlayer {
             queue.remove(next, from: .upcoming)
         }
         saveSession()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        setAudioSession(active: false)
         #else
         // A newly followed show's archive may still be arriving when playback ends.
         loadTask = Task {
@@ -541,7 +537,7 @@ final class PodcastPlayer {
                 if let next {
                     start(next, from: source)
                 } else {
-                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                    setAudioSession(active: false)
                 }
             } catch {
                 if !Task.isCancelled { message = String(localized: "Couldn’t load the next episode.") }
@@ -583,7 +579,9 @@ final class PodcastPlayer {
         loading = true
         loadTask = Task {
             do {
-                try await activateWatchAudio()
+                try Task.checkCancellation()
+                try await setAudioSession(active: true).value
+                try Task.checkCancellation()
                 loading = false
                 playCurrentItem()
             } catch {
@@ -597,15 +595,41 @@ final class PodcastPlayer {
         #endif
     }
 
-    #if os(watchOS)
-    private func activateWatchAudio() async throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try session.setPrefersInterruptionOnRouteDisconnect(true)
-        guard try await session.activate(options: []) else { throw LibraryError.noAudio }
-        try Task.checkCancellation()
+    @discardableResult
+    private func setAudioSession(active: Bool) -> Task<Void, Error> {
+        // Finish the previous transition before changing the shared session again.
+        let previous = audioSessionTask
+        let transition = Task.detached(priority: .userInitiated) {
+            _ = await previous?.result
+            let session = AVAudioSession.sharedInstance()
+            if active {
+                #if os(watchOS)
+                try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+                try session.setPrefersInterruptionOnRouteDisconnect(true)
+                guard try await session.activate(options: []) else { throw LibraryError.noAudio }
+                #else
+                try session.setCategory(.playback, mode: .spokenAudio)
+                #if compiler(>=6.4)
+                if #available(iOS 27, *) {
+                    guard try await session.activate(options: []) else { throw LibraryError.noAudio }
+                    return
+                }
+                #endif
+                try session.setActive(true)
+                #endif
+            } else {
+                #if compiler(>=6.4)
+                if #available(iOS 27, watchOS 27, *) {
+                    _ = try await session.deactivate(options: .notifyOthersOnDeactivation)
+                    return
+                }
+                #endif
+                try session.setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+        audioSessionTask = transition
+        return transition
     }
-    #endif
 
     private func playCurrentItem() {
         engine.playImmediately(atRate: speed)
@@ -615,6 +639,7 @@ final class PodcastPlayer {
 
     private func pause() {
         let wasPlaying = playing
+        if loading { clearItem() }
         engine.pause()
         playing = false
         save(publish: wasPlaying)
