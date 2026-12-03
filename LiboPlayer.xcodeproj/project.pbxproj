@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2000000000000000000000D4 /* LiboPlayer/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */; };
 		200000000000000000000007 /* LiboWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* LiboWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2000000000000000000000C8 /* LiboPlayer/PodcastLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000064 /* LiboPlayer/PodcastLibrary.swift */; };
 		2000000000000000000000C9 /* LiboPlayer/EpisodeCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000065 /* LiboPlayer/EpisodeCollection.swift */; };
@@ -50,6 +51,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LiboPlayer/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		100000000000000000000006 /* LiboPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = LiboPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000002 /* LiboWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = LiboWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000064 /* LiboPlayer/PodcastLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/PodcastLibrary.swift; sourceTree = SOURCE_ROOT; };
@@ -129,6 +131,7 @@
 				200000000000000000000F01 /* LiboPlayer/CloudStore.swift */,
 				200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */,
 				20000000000000000000006D /* LiboPlayer/Localizable.xcstrings */,
+				200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */,
 				20000000000000000000006E /* LiboPlayer/Assets.xcassets */,
 			);
 			name = "Shared with Apple Watch";
@@ -220,6 +223,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2000000000000000000000D1 /* LiboPlayer/Localizable.xcstrings in Resources */,
+				2000000000000000000000D4 /* LiboPlayer/PrivacyInfo.xcprivacy in Resources */,
 				2000000000000000000000D2 /* LiboPlayer/Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -303,6 +307,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
