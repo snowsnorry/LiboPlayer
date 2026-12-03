@@ -1,7 +1,15 @@
 #if os(watchOS)
+import Observation
 import WatchKit
 
+@Observable
 final class CloudNotifications: NSObject, WKApplicationDelegate {
+    var showingRemoteNowPlaying = false
+
+    func handleRemoteNowPlayingActivity() {
+        showingRemoteNowPlaying = true
+    }
+
     #if DEBUG
     func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
         if ProcessInfo.processInfo.arguments.contains("-LiboCloudProbe") { print("Libo probe: watch APNs registered") }

@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 enum WatchRoute: Hashable {
     case home, homeSection(HomeSection)
@@ -15,10 +16,19 @@ final class WatchNavigation {
 struct WatchHome: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
+    @Environment(CloudNotifications.self) private var notifications
     @State private var navigation = WatchNavigation()
 
+    private var showingPlayer: Binding<Bool> {
+        Binding(get: { notifications.showingRemoteNowPlaying || player.expanded }, set: { presented in
+            if !presented {
+                notifications.showingRemoteNowPlaying = false
+                player.expanded = false
+            }
+        })
+    }
+
     var body: some View {
-        @Bindable var player = player
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.path) {
             List {
@@ -38,8 +48,14 @@ struct WatchHome: View {
         .onChange(of: library.storageOwner) {
             navigation.path = navigation.path.last == .account ? [.account] : []
         }
-        .sheet(isPresented: $player.expanded) { WatchPlayer().modifier(WatchAlerts()) }
-        .modifier(WatchAlerts())
+        .sheet(isPresented: showingPlayer) {
+            if notifications.showingRemoteNowPlaying {
+                NowPlayingView()
+            } else {
+                WatchPlayer().modifier(WatchAlerts())
+            }
+        }
+        .modifier(WatchAlerts(enabled: !notifications.showingRemoteNowPlaying))
     }
 
     private func link(_ title: LocalizedStringKey, _ symbol: String, _ route: WatchRoute) -> some View {
@@ -81,9 +97,11 @@ struct WatchHome: View {
 struct WatchAlerts: ViewModifier {
     @Environment(PodcastLibrary.self) var library
     @Environment(PodcastPlayer.self) var player
+    var enabled = true
+
     func body(content: Content) -> some View {
-        content.alert("Libo Player", isPresented: Binding(get: { library.message != nil || player.message != nil },
-            set: { if !$0 { library.message = nil; player.message = nil } })) {
+        content.alert("Libo Player", isPresented: Binding(get: { enabled && (library.message != nil || player.message != nil) },
+            set: { if enabled && !$0 { library.message = nil; player.message = nil } })) {
             Button("Close", role: .cancel) {}
         } message: { Text(player.message ?? library.message ?? "") }
     }
