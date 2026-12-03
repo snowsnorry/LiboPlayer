@@ -19,7 +19,7 @@ struct HomePage: View {
     var body: some View {
         if let section {
             detail(section)
-                .leadingTitle(Text(verbatim: section.title(in: home)), reserveActionSpace: false)
+                .screenTitle(Text(verbatim: section.title(in: home)), besideBackButtonOnPad: true)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {

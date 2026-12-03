@@ -22,6 +22,8 @@ struct PadLibraryFeed<Status: View>: View {
     }
 
     @State private var narrow = false
+    @State private var searchEdge = LibrarySearchEdge()
+    @State private var headerPinned = false
     @State private var linksHeight: CGFloat = 0
     @State private var editingSearch = false
     @State private var controlsHeight: CGFloat = 52
@@ -57,7 +59,8 @@ struct PadLibraryFeed<Status: View>: View {
                     sectionHeader(stacked: narrow || typeSize.isAccessibilitySize)
                         .foregroundStyle(.primary)
                         .textCase(nil)
-                        .padding(.horizontal, 24)
+                        .padding(.leading, 24)
+                        .padding(.trailing, 10)
                         .padding(.vertical, 4)
                         .listRowInsets(EdgeInsets())
                 }
@@ -89,7 +92,9 @@ struct PadLibraryFeed<Status: View>: View {
             }
 
             if #available(iOS 26, *) {
-                list.modifier(PadFeedScrollEdge(linksHeight: linksHeight))
+                list.onScrollGeometryChange(for: Bool.self) { scroll in
+                    linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
+                } action: { _, pinned in headerPinned = pinned }
             } else {
                 list
             }
@@ -153,6 +158,7 @@ struct PadLibraryFeed<Status: View>: View {
             Color.clear
                 .frame(maxWidth: stacked ? .infinity : 348)
                 .frame(height: controlsHeight)
+                .background { LibrarySearchSlot(edge: searchEdge) }
                 .anchorPreference(key: SearchBounds.self, value: .bounds) { [.controls: $0] }
                 .accessibilityHidden(true)
         }
@@ -164,25 +170,10 @@ struct PadLibraryFeed<Status: View>: View {
             EpisodeSearchBar(text: Binding(get: { query.title }, set: { text in
                 if query.title.isEmpty && !text.isEmpty { beforeSearchID = origin }
                 query.title = text
-            }), editingChanged: { editingSearch = $0 })
+            }), editingChanged: { editingSearch = $0 }, edge: searchEdge, pinned: headerPinned)
             .fixedSize(horizontal: false, vertical: true)
             EpisodeFilterMenu(filter: $query.filter)
         }
         .disabled(episodes.isEmpty)
-    }
-}
-
-@available(iOS 26, *)
-private struct PadFeedScrollEdge: ViewModifier {
-    let linksHeight: CGFloat
-    @State private var headerPinned = false
-
-    func body(content: Content) -> some View {
-        content
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectHidden(!headerPinned, for: .top)
-            .onScrollGeometryChange(for: Bool.self) { scroll in
-                linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
-            } action: { _, pinned in headerPinned = pinned }
     }
 }

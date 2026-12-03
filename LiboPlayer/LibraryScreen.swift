@@ -63,8 +63,9 @@ private extension View {
     @ViewBuilder func tabRootTitle(_ title: LocalizedStringResource) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             navigationTitle(Text(verbatim: "")).navigationBarTitleDisplayMode(.inline)
+                .floatingNavigationBar()
         } else {
-            leadingTitle(Text(title))
+            screenTitle(Text(title))
         }
     }
 }
@@ -222,7 +223,7 @@ struct LibraryScreen: View {
                     case .homeSection(.allShows):
                         allShowsGrid
                             .searchable(text: $showSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search show titles")
-                            .leadingTitle(Text("All Shows"), reserveActionSpace: false)
+                            .screenTitle(Text("All Shows"), besideBackButtonOnPad: true)
                     case .homeSection(let section):
                         HomePage(section: section, signIn: { login = true }, navigate: { path.append($0) })
                     case .show(let show):
@@ -242,7 +243,7 @@ struct LibraryScreen: View {
                                     libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
                                 }, openShow: { libraryPath.append(.show($0)) })
                             }
-                        }.leadingTitle(Text(section.title))
+                        }.screenTitle(Text(section.title), besideBackButtonOnPad: true)
                     }
                 }
         }
@@ -467,6 +468,7 @@ private struct ShowScreen: View {
         .searchable(text: $episodeQuery.title, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Search episode titles")
         .navigationBarTitleDisplayMode(.inline)
+        .floatingNavigationBar()
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show, signIn: signIn)

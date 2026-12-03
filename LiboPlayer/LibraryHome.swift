@@ -2,41 +2,157 @@ import SwiftUI
 import UIKit
 
 extension View {
-    func leadingTitle(_ title: some View, reserveActionSpace: Bool = true) -> some View {
-        modifier(LeadingNavigationTitle(title: title, reserveActionSpace: reserveActionSpace))
+    @ViewBuilder func floatingNavigationBar() -> some View {
+        if #available(iOS 26, *) {
+            toolbarBackground(.hidden, for: .navigationBar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func screenTitle(_ title: Text, besideBackButtonOnPad: Bool = false, onBottomChange: ((CGFloat) -> Void)? = nil) -> some View {
+        let screen = frame(maxWidth: .infinity)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+
+        if besideBackButtonOnPad && UIDevice.current.userInterfaceIdiom == .pad {
+            modifier(PadDestinationTitle(title: title))
+        } else if #available(iOS 26, *) {
+            screen.floatingNavigationBar().toolbar {
+                ToolbarItem(placement: .principal) {
+                    title.font(.headline)
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .glassEffect(.regular, in: Capsule())
+                        .accessibilityAddTraits(.isHeader)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                            onBottomChange?($0)
+                        }
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        } else if let onBottomChange {
+            screen.toolbar {
+                ToolbarItem(placement: .principal) {
+                    title.font(.headline).lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                            onBottomChange($0)
+                        }
+                }
+            }
+        } else {
+            screen
+        }
     }
 }
 
-private struct LeadingNavigationTitle<Title: View>: ViewModifier {
-    let title: Title
-    let reserveActionSpace: Bool
+private struct PadDestinationTitle: ViewModifier {
+    let title: Text
     @State private var width: CGFloat = 0
 
+    private let horizontalPadding: CGFloat = 16
+
+    // A leading toolbar item initially proposes an icon-sized width. Give text
+    // its intrinsic width, capped to leave room for Back and the centered tabs.
     private var heading: some View {
-        // A leading toolbar item can propose only an icon's width. Use the title's
-        // intrinsic width up to the space available beside the navigation controls.
-        let available = reserveActionSpace ? width / 2 - 48 : width - 88
-        return title.font(.headline).foregroundStyle(.primary).lineLimit(1)
-            .frame(maxWidth: width > 0 ? max(44, available) : 128, alignment: .leading)
+        title.font(.headline)
+            .lineLimit(1)
+            .frame(maxWidth: max(44, width / 2 - 200 - 2 * horizontalPadding), alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityAddTraits(.isHeader)
     }
 
     func body(content: Content) -> some View {
-        content
-            // Loading indicators have an intrinsic width smaller than the navigation bar.
-            .frame(maxWidth: .infinity)
+        content.frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .navigationTitle(Text(verbatim: "")).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(Text(verbatim: ""))
+            .navigationBarTitleDisplayMode(.inline)
+            .floatingNavigationBar()
             .toolbar {
                 if #available(iOS 26, *) {
-                    ToolbarItem(placement: .topBarLeading) { heading }
-                        .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .topBarLeading) {
+                        heading.padding(.horizontal, horizontalPadding)
+                            .frame(minHeight: 44)
+                            .glassEffect(.regular, in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItem(placement: .topBarLeading) { heading }
                 }
             }
     }
+}
+
+// The search field lives in an overlay to retain keyboard focus. Connect it to
+// the list's own edge effect when pinned so UIKit draws a single soft edge.
+@MainActor
+final class LibrarySearchEdge {
+    weak var scrollView: UIScrollView? {
+        didSet {
+            if #available(iOS 26, *), oldValue !== scrollView {
+                interaction?.scrollView = scrollView
+            }
+        }
+    }
+
+    private weak var installedEffect: (any UIInteraction)?
+
+    @available(iOS 26, *)
+    private var interaction: UIScrollEdgeElementContainerInteraction? {
+        installedEffect as? UIScrollEdgeElementContainerInteraction
+    }
+
+    func attach(_ bar: UISearchBar, pinned: Bool) {
+        guard #available(iOS 26, *) else { return }
+        if let interaction, interaction.view !== bar {
+            interaction.view?.removeInteraction(interaction)
+            installedEffect = nil
+        }
+        if pinned, interaction == nil {
+            let effect = UIScrollEdgeElementContainerInteraction()
+            effect.edge = .top
+            effect.scrollView = scrollView
+            bar.addInteraction(effect)
+            installedEffect = effect
+        } else if !pinned, let interaction {
+            bar.removeInteraction(interaction)
+            installedEffect = nil
+        }
+    }
+}
+
+struct LibrarySearchSlot: UIViewRepresentable {
+    let edge: LibrarySearchEdge
+
+    final class Marker: UIView {
+        weak var edge: LibrarySearchEdge?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = view as? UIScrollView {
+                    edge?.scrollView = scrollView
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.isUserInteractionEnabled = false
+        marker.edge = edge
+        return marker
+    }
+
+    func updateUIView(_ marker: Marker, context: Context) {}
 }
 
 enum LibrarySection: String, CaseIterable, Codable {
@@ -63,11 +179,9 @@ struct LibraryHome<ProfileButton: View>: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     @Binding var query: EpisodeQuery
+    @State private var searchEdge = LibrarySearchEdge()
     @State private var searchBarHeight: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var layoutDirection
-    @State private var navigationTitleFrame: CGRect?
-    @State private var episodeTitleInset: CGFloat = 16
+    @State private var titleBottom: CGFloat?
     @State private var titlesMeet = false
 
     let archiveError: String?
@@ -93,6 +207,7 @@ struct LibraryHome<ProfileButton: View>: View {
                 }
                 .navigationTitle(Text(verbatim: ""))
                 .navigationBarTitleDisplayMode(.inline)
+                .floatingNavigationBar()
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
             } else {
                 phoneHome
@@ -116,36 +231,19 @@ struct LibraryHome<ProfileButton: View>: View {
                 }
             }
 
-            // This row scrolls through the navigation bar. Only the search field pins.
-            HStack {
-                Text("Latest Episodes")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                    .onGeometryChange(for: Bool.self) { geometry in
-                        guard let navigationTitleFrame else { return false }
-                        return geometry.frame(in: .global).minY <= navigationTitleFrame.maxY
-                    } action: { titlesMeet = $0 }
-                Spacer()
-                if hasEpisodes {
-                    EpisodeFilterMenu(filter: $query.filter)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-            }
-            .opacity(compact ? 0 : 1)
-            .accessibilityHidden(compact)
-            .allowsHitTesting(!compact)
-            .padding(.leading, episodeTitleInset)
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                guard let navigationTitleFrame else { return 16 }
-                let row = geometry.frame(in: .global)
-                let inset = layoutDirection == .leftToRight
-                    ? navigationTitleFrame.minX - row.minX
-                    : row.maxX - navigationTitleFrame.maxX
-                return max(0, inset)
-            } action: { episodeTitleInset = $0 }
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 16))
-            .listRowSeparator(.hidden)
+            Text("Latest Episodes")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard let titleBottom else { return false }
+                    return geometry.frame(in: .global).minY <= titleBottom
+                } action: { titlesMeet = $0 }
+                .opacity(compact ? 0 : 1)
+                .accessibilityHidden(compact)
+                .frame(minHeight: 44)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowSeparator(.hidden)
 
             Section {
                 if hasEpisodes {
@@ -159,6 +257,7 @@ struct LibraryHome<ProfileButton: View>: View {
                 if hasEpisodes {
                     Color.clear
                         .frame(height: searchBarHeight)
+                        .background { LibrarySearchSlot(edge: searchEdge) }
                         .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
                 }
             }
@@ -170,37 +269,19 @@ struct LibraryHome<ProfileButton: View>: View {
             if let anchor {
                 GeometryReader { geometry in
                     let bounds = geometry[anchor]
-                    EpisodeSearchBar(text: $query.title)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: bounds.width)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
-                        .offset(x: bounds.minX, y: bounds.minY)
-                }
-            }
-        }
-        .leadingTitle(
-            // Reserve a single title slot so the text slides vertically without shifting sideways.
-            Text("Latest Episodes").hidden()
-                .overlay(alignment: .leading) {
-                    ZStack(alignment: .leading) {
-                        if compact {
-                            Text("Latest Episodes").transition(.move(edge: .bottom))
-                        } else {
-                            Text("Library").transition(.move(edge: .top))
-                        }
+                    HStack(spacing: 4) {
+                        EpisodeSearchBar(text: $query.title, edge: searchEdge, pinned: compact)
+                        EpisodeFilterMenu(filter: $query.filter)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: bounds.width)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
+                    .offset(x: bounds.minX, y: bounds.minY)
                 }
-                .clipped()
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: compact)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { navigationTitleFrame = $0 }
-        )
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if compact { EpisodeFilterMenu(filter: $query.filter) }
-                profileButton
             }
         }
+        .screenTitle(compact ? Text("Latest Episodes") : Text("Library")) { titleBottom = $0 }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
     }
 
     @ViewBuilder private var episodeResults: some View {
@@ -254,6 +335,8 @@ private struct SearchBarBounds: PreferenceKey {
 struct EpisodeSearchBar: UIViewRepresentable {
     @Binding var text: String
     var editingChanged: ((Bool) -> Void)?
+    var edge: LibrarySearchEdge?
+    var pinned = false
     @Environment(\.locale) private var locale
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
@@ -267,6 +350,7 @@ struct EpisodeSearchBar: UIViewRepresentable {
     }
 
     func updateUIView(_ bar: UISearchBar, context: Context) {
+        edge?.attach(bar, pinned: pinned)
         context.coordinator.text = $text
         context.coordinator.editingChanged = editingChanged
         bar.placeholder = String(localized: "Search episode titles", locale: locale)

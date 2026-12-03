@@ -38,7 +38,7 @@ struct EpisodeDetails: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
         }
-        .leadingTitle(Text("Episode"))
+        .screenTitle(Text("Episode"), besideBackButtonOnPad: true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

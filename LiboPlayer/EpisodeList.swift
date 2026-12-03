@@ -131,8 +131,7 @@ private struct ShowHeader: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
-                .navigationTitle(show.name)
-                .navigationBarTitleDisplayMode(.inline)
+                .screenTitle(Text(verbatim: show.name))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Close") { expanded = false }
