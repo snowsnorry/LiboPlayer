@@ -69,6 +69,7 @@ struct Episode: Codable, Identifiable, Hashable {
 }
 
 struct ListeningHistory: Codable {
+    static let startThreshold: Double = 5
     var appliedCloudRevision: [String: String]?
     var positions: [String: Double] = [:]
     var recentIDs: [String]?
@@ -103,11 +104,17 @@ struct ListeningHistory: Codable {
         return value.isFinite && value > 0 && (episode.duration <= 0 || value < episode.duration) ? value : 0
     }
 
+    func hasStarted(_ episode: Episode) -> Bool {
+        // A saved zero is an explicit seek to the beginning. Fresh episodes have no entry.
+        positions[episode.id] == 0 || resume(episode) > 0
+    }
+
+    func shouldSavePosition(_ seconds: Double, for episode: Episode, manualSeek: Bool = false) -> Bool {
+        seconds.isFinite && seconds >= 0 && (manualSeek || seconds >= Self.startThreshold || hasStarted(episode))
+    }
+
     mutating func record(_ seconds: Double, for episode: Episode) {
-        guard seconds > 0 else {
-            removePosition(episode.id)
-            return
-        }
+        guard seconds.isFinite, seconds >= 0 else { return }
         positions[episode.id] = seconds
         if resumeEpisodes == nil { resumeEpisodes = [:] }
         if resumeEpisodes?[episode.id] == nil { resumeEpisodes?[episode.id] = episode.offlineMetadata }
@@ -118,7 +125,7 @@ struct ListeningHistory: Codable {
         }
     }
 
-    private mutating func removePosition(_ id: String) {
+    mutating func removePosition(_ id: String) {
         positions.removeValue(forKey: id)
         resumeEpisodes?.removeValue(forKey: id)
         recentIDs?.removeAll { $0 == id }

@@ -137,7 +137,7 @@ final class PodcastLibrary {
         let older = Set(history.positions.keys).subtracting(recent).sorted()
         return (recent + older).compactMap { id in
             guard let item = homeItems[id] ?? history.resumeEpisodes?[id] ?? (player.current?.id == id ? player.current : nil),
-                  history.resume(item) > 0, !player.isFinished(item) else { return nil }
+                  history.hasStarted(item), !player.isFinished(item) else { return nil }
             return session.isAvailable ? session.withCurrentAccess(item) : item
         }
     }

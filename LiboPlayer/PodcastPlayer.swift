@@ -39,6 +39,7 @@ final class PodcastPlayer {
     @ObservationIgnored private var lastSave: Double = 0
     private var publishingProgress = false
     private var nextResumePosition: Double?
+    @ObservationIgnored private var pendingSeekPosition: Double?
     private var owner = "guest"
     private(set) var source = QueueSource.latestEpisodes
     private(set) var history = ListeningHistory()
@@ -76,16 +77,13 @@ final class PodcastPlayer {
             guard let self, self.owner == self.library.storageOwner.map({ "account." + $0 }),
                   self.playing, self.engine.timeControlStatus == .playing,
                   let episode = self.current else { return nil }
-            let seconds = self.engine.currentTime().seconds
-            guard seconds.isFinite else { return nil }
+            let seconds = self.pendingSeekPosition ?? self.engine.currentTime().seconds
+            guard self.history.shouldSavePosition(seconds, for: episode) else { return nil }
             return LibraryAction(episode: episode.offlineMetadata, playback: .position, seconds: seconds)
         }
         library.leavingOwner = { [weak self] in
             guard let self else { return }
-            if self.playing, let current = self.current {
-                self.save()
-                self.publishProgress(.position, current, seconds: self.position)
-            }
+            if self.playing { self.save(publish: true) }
             self.closePlayer()
         }
         library.ownerChanged = { [weak self] in self?.useAccount() }
@@ -134,7 +132,11 @@ final class PodcastPlayer {
         let episode = revision.action.episode
         guard history.appliedCloudRevision?[episode.id] != revision.id else { return }
         let offset = action == .position ? revision.action.seconds : 0
-        history.record(offset, for: episode)
+        if action == .position {
+            history.record(offset, for: episode)
+        } else {
+            history.removePosition(episode.id)
+        }
         if history.appliedCloudRevision == nil { history.appliedCloudRevision = [:] }
         history.appliedCloudRevision?[episode.id] = revision.id
         if !publishingProgress, current?.id == episode.id {
@@ -267,22 +269,34 @@ final class PodcastPlayer {
         }
     }
 
-    func save() {
+    func save(publish: Bool = false) {
         guard let current, !loading, engine.currentItem != nil else { return }
-        let seconds = engine.currentTime().seconds
+        let seconds = pendingSeekPosition ?? engine.currentTime().seconds
         guard seconds.isFinite, seconds >= 0 else { return }
         position = seconds
-        lastSave = seconds
+        savePosition(for: current, publish: publish)
+    }
+
+    private func savePosition(for episode: Episode, publish: Bool, manualSeek: Bool = false) {
+        if manualSeek { nextResumePosition = nil }
         saveSession()
-        if nextResumePosition == nil, !isFinished(current) {
-            history.record(seconds, for: current)
+        guard history.shouldSavePosition(position, for: episode, manualSeek: manualSeek) else { return }
+        lastSave = position
+        let canRecord = nextResumePosition == nil && !isFinished(episode)
+        let firstProgress = canRecord && !history.hasStarted(episode)
+        if canRecord {
+            history.record(position, for: episode)
             persist()
+        }
+        if publish || firstProgress {
+            publishProgress(.position, episode, seconds: position)
         }
     }
 
     func playbackPosition(for episode: Episode) -> Double {
+        guard !isFinished(episode), history.hasStarted(episode) else { return 0 }
         if current?.id == episode.id && !loading && engine.currentItem != nil { return position }
-        return isFinished(episode) ? 0 : history.resume(episode)
+        return history.resume(episode)
     }
 
     #if os(iOS)
@@ -402,7 +416,7 @@ final class PodcastPlayer {
     }
 
     private func start(_ episode: Episode, from queue: QueueSource, at offset: Double? = nil) {
-        if playing, let old = current { save(); publishProgress(.position, old, seconds: position) }
+        if playing { save(publish: true) }
         let replay = isFinished(episode)
         clearItem()
         nextResumePosition = nil
@@ -413,7 +427,7 @@ final class PodcastPlayer {
         if offset == nil { duration = episode.duration }
         position = offset ?? (isFinished(episode) ? 0 : history.resume(episode))
         saveSession()
-        lastSave = position
+        lastSave = history.hasStarted(episode) ? position : 0
         loading = true
         loadTask = Task {
             do {
@@ -537,6 +551,7 @@ final class PodcastPlayer {
     }
 
     private func clearItem() {
+        pendingSeekPosition = nil
         artworkTask?.cancel()
         artworkTask = nil
         loadTask?.cancel()
@@ -602,8 +617,7 @@ final class PodcastPlayer {
         let wasPlaying = playing
         engine.pause()
         playing = false
-        save()
-        if wasPlaying, let current { publishProgress(.position, current, seconds: position) }
+        save(publish: wasPlaying)
         publishNowPlaying()
     }
 
@@ -613,23 +627,16 @@ final class PodcastPlayer {
         guard engine.currentItem != nil else { return }
         #endif
         position = min(max(0, seconds), max(duration, 0))
-        guard let item = engine.currentItem else {
-            #if os(iOS)
-            saveSession()
-            publishProgress(.position, current, seconds: position)
-            if !isFinished(current) {
-                history.record(position, for: current)
-                persist()
-            }
-            #endif
-            return
-        }
-        let target = CMTime(seconds: position, preferredTimescale: 600)
+        savePosition(for: current, publish: true, manualSeek: true)
+        guard let item = engine.currentItem, pendingSeekPosition != position else { return }
+        let requestedPosition = position
+        pendingSeekPosition = requestedPosition
+        let target = CMTime(seconds: requestedPosition, preferredTimescale: 600)
         engine.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
-                guard finished, let self, self.engine.currentItem === item else { return }
-                self.save()
-                self.publishProgress(.position, current, seconds: self.position)
+                guard let self, self.engine.currentItem === item, self.pendingSeekPosition == requestedPosition else { return }
+                self.pendingSeekPosition = nil
+                guard finished else { return }
                 self.publishNowPlaying()
             }
         }
@@ -643,7 +650,7 @@ final class PodcastPlayer {
     }
 
     private func updateClock() {
-        guard !loading, let item = engine.currentItem else { return }
+        guard !loading, pendingSeekPosition == nil, let item = engine.currentItem else { return }
         let seconds = item.currentTime().seconds
         if item.duration.seconds.isFinite { duration = item.duration.seconds }
         if seconds.isFinite {

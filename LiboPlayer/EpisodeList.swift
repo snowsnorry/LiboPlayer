@@ -193,7 +193,7 @@ struct EpisodeListRow: View {
 
     var body: some View {
         let played = player.isFinished(episode)
-        let started = played || player.history.resume(episode) > 0 || player.current?.id == episode.id
+        let started = played || player.history.hasStarted(episode)
         let saved = library.isSaved(episode.id)
         let downloaded = library.collection.localURL(episode.id) != nil
         let download = library.collection.downloadsInProgress[episode.id]

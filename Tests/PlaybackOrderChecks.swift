@@ -39,8 +39,33 @@ struct PlaybackOrderChecks {
         precondition(latest.results(in: [current, older], isFinished: { _ in false }) == [current, older])
         precondition(latest.resolvedSeason(in: [current]) == nil)
         precondition(EpisodeQuery().results(in: archive, isFinished: { _ in false }) == archive)
+        try checkStartThreshold()
         try checkListeningFilters()
         print("Playback order, resume, listening status, history migration and title filters passed.")
+    }
+
+    private static func checkStartThreshold() throws {
+        let item = episode("Next", show: "A", date: 1)
+        var history = ListeningHistory()
+        precondition(!history.shouldSavePosition(3, for: item))
+        precondition(!history.shouldSavePosition(4.999, for: item))
+        precondition(history.shouldSavePosition(5, for: item))
+        history.record(5, for: item)
+        precondition(history.hasStarted(item) && history.shouldSavePosition(1, for: item))
+
+        history.markUnplayed(item.id)
+        precondition(!history.hasStarted(item))
+        for target in [0.0, 2.5] {
+            precondition(!history.shouldSavePosition(target, for: item))
+            precondition(history.shouldSavePosition(target, for: item, manualSeek: true))
+            history.record(target, for: item)
+            history = try JSONDecoder().decode(ListeningHistory.self, from: JSONEncoder().encode(history))
+            precondition(history.hasStarted(item) && history.resume(item) == target)
+            precondition(history.shouldSavePosition(3, for: item))
+            precondition(history.recentIDs == [item.id])
+            history.finish(item.id)
+            precondition(!history.hasStarted(item) && history.recentIDs == [])
+        }
     }
 
     private static func checkListeningFilters() throws {
