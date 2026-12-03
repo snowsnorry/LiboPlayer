@@ -151,6 +151,49 @@ final class EpisodeCollection {
         if changed { try commit(next) }
     }
 
+    var stagingDirectory: URL { directory.appending(component: "staging") }
+
+    func prepareStaging() throws {
+        var staging = stagingDirectory
+        try files.createDirectory(at: staging, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try staging.setResourceValues(values)
+    }
+
+    // Run before download workers start. Reopening a collection during a download must leave staging alone.
+    static let launchStagingCleanup = Result { try removeAbandonedStaging() }
+
+    static func removeAbandonedStaging(root: URL = .applicationSupportDirectory) throws {
+        let files = FileManager.default
+        let collections = root.appending(component: "EpisodeCollections")
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        var firstFailure: Error?
+        for owner in try files.contentsOfDirectory(at: collections, includingPropertiesForKeys: Array(keys)) {
+            guard owner.lastPathComponent == "guest" || owner.lastPathComponent.hasPrefix("account-") else { continue }
+            do {
+                let values = try owner.resourceValues(forKeys: keys)
+                guard values.isDirectory == true, values.isSymbolicLink != true else { continue }
+                try files.removeItem(at: owner.appending(component: "staging"))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile { continue }
+            catch { if firstFailure == nil { firstFailure = error } }
+        }
+        if let firstFailure { throw firstFailure }
+    }
+
+    func purgeDownloads() throws {
+        for file in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where file.lastPathComponent.hasPrefix("audio-") || file.lastPathComponent == "staging" {
+            try files.removeItem(at: file)
+        }
+        var next = index
+        next.downloads = [:]
+        // Member bookmarks and listening positions are journaled separately in SQLite.
+        // A malformed media index must not retain audio after logout.
+        if loadError is DecodingError { loadError = nil }
+        try commit(next)
+    }
+
     func beginDownload(_ id: String) -> EpisodeDownload? {
         guard localURL(id) == nil, downloadsInProgress[id] == nil else { return nil }
         let download = EpisodeDownload()

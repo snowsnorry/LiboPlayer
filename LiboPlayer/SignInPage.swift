@@ -5,10 +5,10 @@ struct SignInPage: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let restoringPreviousLogin: Bool
     @State private var attempt = 0
     @State private var showingTelegram = false
     @State private var saving = false
+    @State private var openingIdentity: UUID?
     @State private var cancelled = false
     @State private var pendingCredential: StudioCredential?
     @State private var errorMessage: String?
@@ -28,6 +28,8 @@ struct SignInPage: View {
                 } message: { Text(errorMessage ?? "") }
             }
         }
+        .onAppear { openingIdentity = library.identityGeneration }
+        .onDisappear { cancelled = true }
         .interactiveDismissDisabled(saving)
     }
 
@@ -75,8 +77,7 @@ struct SignInPage: View {
     }
 
     private var loginView: some View {
-        LoginView(restorePrevious: restoringPreviousLogin && attempt == 0,
-                  popupChanged: { showingTelegram = $0 }) { result in
+        LoginView(popupChanged: { showingTelegram = $0 }) { result in
             guard !cancelled, !saving, errorMessage == nil else { return }
             switch result {
             case .success(let credential): finish(using: credential)
@@ -104,7 +105,7 @@ struct SignInPage: View {
     }
 
     private func finish(using credential: StudioCredential) {
-        guard !saving, !cancelled else { return }
+        guard !saving, !cancelled, library.identityGeneration == openingIdentity else { dismiss(); return }
         saving = true
         pendingCredential = credential
         Task {
@@ -119,21 +120,16 @@ struct SignInPage: View {
         }
     }
 
-    static func hasPreviousLoginStorage() async -> Bool {
-        let records = await WKWebsiteDataStore.default().dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage])
-        return records.contains { $0.displayName == "libolibo.me" || $0.displayName == StudioSite.home.host }
-    }
+
 }
 
 private struct LoginView: UIViewControllerRepresentable {
-    let restorePrevious: Bool
     let popupChanged: (Bool) -> Void
     let onResult: (Result<StudioCredential, Error>) -> Void
 
     func makeUIViewController(context: Context) -> LoginController {
         let controller = LoginController()
         controller.popupChanged = popupChanged
-        controller.restorePrevious = restorePrevious
         controller.onResult = onResult
         return controller
     }
@@ -146,7 +142,6 @@ private struct LoginView: UIViewControllerRepresentable {
 @MainActor
 private final class LoginController: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     fileprivate var popupChanged: ((Bool) -> Void)?
-    fileprivate var restorePrevious = false
     fileprivate var onResult: ((Result<StudioCredential, Error>) -> Void)?
     private var windows: [WKWebView] = []
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -155,7 +150,7 @@ private final class LoginController: UIViewController, WKUIDelegate, WKNavigatio
         super.viewDidLoad()
         view.backgroundColor = .clear
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = restorePrevious ? .default() : .nonPersistent()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(self, name: "studioLogin")
         let main = attach(configuration: configuration)
         main.isHidden = true
@@ -189,16 +184,12 @@ private final class LoginController: UIViewController, WKUIDelegate, WKNavigatio
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === windows.first, StudioSite.isPlayer(webView.url) else { return }
-        let restore = restorePrevious
-        restorePrevious = false
-        webView.callAsyncJavaScript(Self.prepareWidget, arguments: ["restore": restore], in: nil, in: .page) { [weak self] result in
+        webView.callAsyncJavaScript(Self.prepareWidget, arguments: [:], in: nil, in: .page) { [weak self] result in
             guard let self, self.onResult != nil else { return }
             self.spinner.stopAnimating()
             switch result {
-            case .success(let value):
-                if let token = value as? String, !token.isEmpty {
-                    self.onResult?(.success(StudioCredential(token: token, signedIn: true)))
-                } else { webView.isHidden = webView !== self.windows.last }
+            case .success:
+                webView.isHidden = webView !== self.windows.last
             case .failure(let error): self.onResult?(.failure(error))
             }
         }
@@ -208,8 +199,6 @@ private final class LoginController: UIViewController, WKUIDelegate, WKNavigatio
     // localStorage is not evidence that a new sign-in succeeded.
     private static let prepareWidget = """
         if (location.origin !== 'https://play.libolibo.me') throw Error('Unexpected origin');
-        if (restore && (localStorage.webAuthed === 'true' || localStorage.mailAuth) && localStorage.liboToken)
-            return localStorage.liboToken;
 
         const bridge = window.webkit.messageHandlers.studioLogin;
         const isExchange = config => config?.method?.toLowerCase() === 'post'

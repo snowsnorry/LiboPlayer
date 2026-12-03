@@ -82,7 +82,7 @@ struct LibraryScreen: View {
     @State private var restoredKey: String?
     @State private var login = false
     @State private var showingProfile = false
-    @State private var restoringPreviousLogin = false
+    @State private var signInAfterProfile = false
     @State private var archiveError: String?
     @State private var archiveRetry = 0
     @State private var filters: [LibraryTab: [String: EpisodeQuery]] = [:]
@@ -93,12 +93,7 @@ struct LibraryScreen: View {
         tabsWithPlayer
             .task {
                 guard !library.ready else { return }
-                do {
-                    if try StudioCredential.saved() == nil, !StudioCredential.didSignOut, await SignInPage.hasPreviousLoginStorage() {
-                        restoringPreviousLogin = true
-                        login = true
-                    } else { await library.refresh(quietIfCached: true) }
-                } catch { library.message = LibraryError.message(for: error) }
+                await library.refresh(quietIfCached: true)
             }
             .task(id: ArchiveKey(session: ObjectIdentifier(library.session), shows: library.subscriptions.keys.sorted(), retry: archiveRetry)) {
                 archiveError = nil
@@ -112,7 +107,7 @@ struct LibraryScreen: View {
                 if phase == .active { await player.refreshListeningWhileActive() }
             }
             .task(id: HomeLoadKey(session: ObjectIdentifier(library.session), positions: Set(player.history.positions.keys))) {
-                player.useAccount(library.account)
+                player.useAccount()
                 await library.loadHomeItems(history: player.history)
             }
             .task(id: screenKey) { await restoreScreen() }
@@ -121,11 +116,20 @@ struct LibraryScreen: View {
             }
             .onChange(of: phase) { _, phase in if phase != .active { player.save() } }
             .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) { PlayerSheet().presentationDragIndicator(.visible) }
-            .sheet(isPresented: $showingProfile) { AccountProfileScreen() }
+            .sheet(isPresented: $showingProfile, onDismiss: {
+                if signInAfterProfile {
+                    signInAfterProfile = false
+                    login = library.needsReauthentication
+                }
+            }) {
+                AccountProfileScreen {
+                    signInAfterProfile = true
+                    showingProfile = false
+                }
+            }
             .signInDialog(isPresented: $login, onDismiss: {
-                restoringPreviousLogin = false
                 if !library.ready { Task { await library.refresh() } }
-            }) { SignInPage(restoringPreviousLogin: restoringPreviousLogin) }
+            }) { SignInPage() }
             .alert("Libo/Libo", isPresented: Binding(get: { library.message != nil || player.message != nil },
                    set: { if !$0 { library.message = nil; player.message = nil } })) {
                 Button("Close", role: .cancel) {}
@@ -330,7 +334,7 @@ struct LibraryScreen: View {
     }
 
     private var screenKey: String {
-        "lastScreen.v1." + (library.account.map { "account." + $0 } ?? "guest")
+        "lastScreen.v1." + (library.storageOwner.map { "account." + $0 } ?? "guest")
     }
 
     private var lastScreen: LastScreen {
@@ -359,7 +363,7 @@ struct LibraryScreen: View {
             }
             navigationOwner = key
             restoredKey = nil
-            player.useAccount(library.account)
+            player.useAccount()
         }
         let initial = lastScreen
         let data = UserDefaults.standard.data(forKey: key)
@@ -419,7 +423,7 @@ struct LibraryScreen: View {
         case .show(let id):
             return .show(try await loadedShow(id))
         case .episode(let id, let showID, let source, let context):
-            if let local = (library.collection.saved + library.collection.downloaded).first(where: { $0.id == id }) {
+            if let local = (library.savedEpisodes + library.collection.downloaded).first(where: { $0.id == id }) {
                 return .episode(local, source, context: context)
             }
             _ = try await loadedShow(showID)

@@ -194,7 +194,7 @@ struct EpisodeListRow: View {
     var body: some View {
         let played = player.isFinished(episode)
         let started = played || player.history.resume(episode) > 0 || player.current?.id == episode.id
-        let saved = library.collection.isSaved(episode.id)
+        let saved = library.isSaved(episode.id)
         let downloaded = library.collection.localURL(episode.id) != nil
         let download = library.collection.downloadsInProgress[episode.id]
         let show = library.show(for: episode)
@@ -208,6 +208,7 @@ struct EpisodeListRow: View {
                         .font(.body.weight(started ? .regular : .semibold))
                         .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                         .foregroundStyle(played ? .secondary : .primary)
+                    if library.unavailableIDs.contains(episode.id) { Text("Unavailable").font(.caption).foregroundStyle(.secondary) }
                     if case .show = source, let summary {
                         Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
@@ -347,7 +348,7 @@ struct EpisodeSaveButton: View {
     let episode: Episode
 
     var body: some View {
-        let saved = library.collection.isSaved(episode.id)
+        let saved = library.isSaved(episode.id)
         let title: LocalizedStringKey = saved ? "Unsave" : "Save"
         Button {
             library.setSaved(!saved, for: episode)
@@ -378,6 +379,7 @@ struct EpisodeDownloadButton: View {
 }
 
 struct EpisodePlaybackButton: View {
+    @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     let episode: Episode
     let source: QueueSource
@@ -423,7 +425,7 @@ struct EpisodePlaybackButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(loading || episode.locked)
+        .disabled(loading || episode.locked || library.unavailableIDs.contains(episode.id))
         .accessibilityLabel(label(playing: playing, loading: loading, replay: replay))
         .accessibilityValue(timeLabel(remainingTime, hasProgress: hasProgress))
     }

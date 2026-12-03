@@ -59,6 +59,12 @@ private final class FixtureAPI: URLProtocol {
         case ("GET", "/api/tagsRelations"):
             precondition(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "t")
             body = #"[{"feed":"show"},{"feed":"show"},{"feed":"other","active":false}]"#
+        case ("GET", "/api/items/malformed"):
+            body = #"{"unexpected":true}"#
+        case ("GET", "/api/items/removed"):
+            status = 410
+        case ("GET", "/api/items/hidden"):
+            status = 404
         case ("GET", "/api/items/a"):
             body = #"{"feed":"show","name":"A","paid":true,"track":"https://example.org/audio","description":"<p>Complete notes</p>"}"#
         case ("GET", "/api/episodes/show"):
@@ -91,7 +97,21 @@ struct StudioSessionChecks {
         let transport = URLSession(configuration: config)
         let session = StudioSession(transport: transport, feedTransport: transport)
         let member = StudioCredential(token: "member-fixture", signedIn: true)
+        let confirmed = try await session.validateMember(member)
+        precondition(confirmed.accountID == "123")
+        var wrong = member
+        wrong.accountID = "another-member"
+        do { _ = try await session.validateMember(wrong); preconditionFailure("Accepted mismatching tgId") }
+        catch LibraryError.expired {}
         let catalog = try await session.catalog(using: member)
+        do { _ = try await session.episode(id: "malformed"); preconditionFailure("Accepted malformed item") }
+        catch LibraryError.unavailable {}
+        do { _ = try await session.episode(id: "removed"); preconditionFailure("Accepted deleted item") }
+        catch LibraryError.removedResource {}
+        do { _ = try await session.episode(id: "hidden"); preconditionFailure("Accepted ambiguous item") }
+        catch LibraryError.missingResource {}
+        let withImplicitID = try await session.episode(id: "a")
+        precondition(withImplicitID.id == "a")
         precondition(catalog.account == "123" && catalog.played == ["a"] && catalog.subscriptions["show"] == "sub")
         let home = session.home
         precondition(home.selections.first?.title == "Changing title" && home.selections.first?.episodeIDs == ["b", "a"])

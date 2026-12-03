@@ -35,7 +35,7 @@ struct WatchHome: View {
         }
         .environment(navigation)
         .tint(.accentColor)
-        .onChange(of: library.account) {
+        .onChange(of: library.storageOwner) {
             navigation.path = navigation.path.last == .account ? [.account] : []
         }
         .sheet(isPresented: $player.expanded) { WatchPlayer().modifier(WatchAlerts()) }
@@ -62,9 +62,10 @@ struct WatchHome: View {
                 link("Latest Episodes", "clock", .latest)
             }.navigationTitle("Library")
         case .saved:
-            List { WatchEpisodeRows(episodes: library.collection.saved, source: .saved) }
-                .overlay { if library.collection.saved.isEmpty { WatchEmptySaved() } }
+            List { WatchEpisodeRows(episodes: library.savedEpisodes, source: .saved) }
+                .overlay { if library.savedEpisodes.isEmpty { WatchEmptySaved() } }
                 .navigationTitle("Saved")
+                .task(id: library.ready) { await library.checkSavedAvailability() }
         case .downloaded:
             WatchDownloaded()
         case .search:
@@ -121,56 +122,30 @@ private struct WatchEmptySaved: View {
 
 struct WatchAccount: View {
     @Environment(PodcastLibrary.self) private var library
-    @Environment(CompanionSync.self) private var companion
-
-    private static let timestampFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.dateFormat = "dd.MM.yyyy HH:mm"
-        return formatter
-    }()
-
+    @Environment(CloudCoordinator.self) private var cloud
+    @State private var confirming = false
     var body: some View {
         List {
-            if library.account != nil {
-                Label("Connected", systemImage: "checkmark.circle")
+            if library.isSignedIn {
+                Label(library.profile?.name ?? String(localized: "Connected"), systemImage: "person.crop.circle")
             } else {
-                Text("To connect your account, sign in to Libo Player on your paired iPhone. You can also browse as a guest.")
+                Text("Sign in on iPhone or iPad to connect through iCloud.")
             }
-            if let date = companion.lastReceived {
-                let timestamp = Text(verbatim: Self.timestampFormatter.string(from: date))
-                timestamp
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .accessibilityLabel("Bookmark sync")
-                    .accessibilityValue(timestamp)
+            Text(cloud.status).font(.footnote)
+            Button("Sync Now") { cloud.synchronize() }.disabled(cloud.working)
+            if library.isSignedIn {
+                Button("Sign Out", role: .destructive) { confirming = true }
             }
-            Button { companion.synchronize() } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                    if let statusText { Text(statusText).font(.caption2).foregroundStyle(.secondary) }
-                }
+        }
+        .navigationTitle("Account & Sync")
+        .alert("Sign out?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign Out", role: .destructive) {
+                do { try library.signOut() } catch { library.message = LibraryError.message(for: error) }
             }
-            .disabled(companion.status == .contacting)
-            if let issue = companion.issue { Text(issue).font(.footnote) }
-        }.navigationTitle("Account & Sync")
+        } message: { Text(library.signOutMessage) }
     }
 
-    private var statusText: LocalizedStringKey? {
-        switch companion.status {
-        case .idle: nil
-        case .contacting: "Contacting iPhone…"
-        case .waiting: "Waiting for iPhone. Open Libo Player on your phone."
-        case .unlockPhone: "Unlock your iPhone after restart, then open Libo Player."
-        case .installPhoneApp: "Install Libo Player on your iPhone."
-        case .signIn: "iPhone is in guest mode. Sign in on your phone."
-        case .complete: "Account received from iPhone."
-        case .failed: "No account received. Open the updated iPhone app and try again."
-        }
-    }
 }
 
 struct WatchArt: View {

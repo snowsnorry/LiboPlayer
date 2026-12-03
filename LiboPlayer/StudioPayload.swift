@@ -119,6 +119,13 @@ enum StudioPayload {
         }
     }
 
+    static func removedShows(from data: Data) -> Set<String> {
+        let feeds = (try? embeddedRows("feeds", in: data)) ?? []
+        return Set(feeds.compactMap { row in
+            row["active"] as? Bool == false ? identifier(row["id"]) : nil
+        })
+    }
+
     static func home(from data: Data, paid: Bool, guide: Bool) -> StudioHome {
         func rows(_ key: String) -> [Row] { (try? embeddedRows(key, in: data)) ?? [] }
         var result = StudioHome()

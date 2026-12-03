@@ -18,10 +18,10 @@ struct Catalog: Codable {
 }
 
 enum LibraryError: LocalizedError {
-    case unavailable, timedOut, offline, expired, noAudio, locked, missingResource
+    case unavailable, timedOut, offline, expired, noAudio, locked, missingResource, removedResource
     var errorDescription: String? {
         switch self {
-        case .missingResource: String(localized: "The requested item is no longer available.")
+        case .missingResource, .removedResource: String(localized: "The requested item is no longer available.")
         case .unavailable: String(localized: "Couldn’t load Libo/Libo. Try again.")
         case .timedOut: String(localized: "Libo/Libo took too long to respond. Try again.")
         case .offline: String(localized: "You’re offline. Check your internet connection and try again.")
@@ -66,6 +66,7 @@ final class StudioSession {
     private let transport: URLSession
     private(set) var credential: StudioCredential?
     private(set) var isAvailable = false
+    private(set) var removedShows: Set<String> = []
     private(set) var home = StudioHome()
     private var paid = false
     private var guide = false
@@ -100,6 +101,7 @@ final class StudioSession {
         }
         let (data, response) = try await transport.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw LibraryError.unavailable }
+        if http.statusCode == 410 { throw LibraryError.removedResource }
         if http.statusCode == 404 { throw LibraryError.missingResource }
         if http.statusCode == 401 { throw LibraryError.expired }
         if (300..<400).contains(http.statusCode), let location = http.value(forHTTPHeaderField: "Location"),
@@ -128,6 +130,19 @@ final class StudioSession {
         return StudioCredential(token: token, signedIn: false)
     }
 
+    func validateMember(_ candidate: StudioCredential) async throws -> StudioCredential {
+        credential = candidate
+        let user = try await profile()
+        guard let id = StudioPayload.identifier(user["tgId"]), candidate.accountID == nil || candidate.accountID == id else {
+            throw LibraryError.expired
+        }
+        var result = candidate
+        result.accountID = id
+        result.profile = StudioProfile(user: user)
+        credential = result
+        return result
+    }
+
     func catalog(using saved: StudioCredential?) async throws -> Catalog {
         if let saved { credential = saved } else { credential = try await guest() }
         let user: [String: Any]
@@ -138,9 +153,11 @@ final class StudioSession {
         }
         let account = StudioPayload.identifier(user["tgId"])
         if credential?.signedIn == true && account == nil { throw LibraryError.expired }
-        if let current = credential, let account {
-            credential = StudioCredential(token: current.token, signedIn: true, accountID: account,
-                                          profile: StudioProfile(user: user))
+        if var current = credential, let account {
+            guard current.accountID == nil || current.accountID == account else { throw LibraryError.expired }
+            current.accountID = account
+            current.profile = StudioProfile(user: user)
+            credential = current
         }
         let subscriptions = try await readSubscriptions()
         let page = try await request([])
@@ -155,6 +172,7 @@ final class StudioSession {
         try Task.checkCancellation()
         paid = paidAccess
         guide = guideAccess
+        removedShows = StudioPayload.removedShows(from: page)
         home = parsedHome
         isAvailable = true
         Logger(subsystem: "app.liboplayer.ios", category: "StudioSession").notice("Native catalog loaded")
@@ -227,9 +245,12 @@ final class StudioSession {
     }
 
     func episode(id: String) async throws -> Episode {
-        let row = try await item(id)
+        var row = try await item(id)
+        // The item endpoint may omit the ID already present in the request URL.
+        guard row["feed"] as? String != nil, row["name"] as? String != nil else { throw LibraryError.unavailable }
+        row["id"] = id
         guard let episode = StudioPayload.episodes([row], showID: nil, paid: paid, guide: guide).first,
-              episode.id == id else { throw LibraryError.missingResource }
+              episode.id == id else { throw LibraryError.unavailable }
         return episode
     }
 
@@ -238,6 +259,8 @@ final class StudioSession {
         guard let row = try JSONSerialization.jsonObject(with: data) as? StudioPayload.Row else {
             throw LibraryError.unavailable
         }
+        if let returned = StudioPayload.identifier(row["id"]), returned != id { throw LibraryError.unavailable }
+        if row["active"] as? Bool == false { throw LibraryError.removedResource }
         return row
     }
 

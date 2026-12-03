@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-    <key>WKApplication</key><true/>
-    <key>WKCompanionAppBundleIdentifier</key><string>app.liboplayer.ios</string>
-    <key>WKRunsIndependentlyOfCompanionApp</key><true/>
-    <key>UIBackgroundModes</key><array><string>audio</string></array>
-</dict></plist>
+<plist version="1.0">
+<dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>remote-notification</string>
+	</array>
+	<key>WKApplication</key>
+	<true/>
+	<key>LiboKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)app.olegphilippov.liboplayer.shared</string>
+</dict>
+</plist>

@@ -32,7 +32,7 @@ struct WatchHomeSections: View {
                 _ = try await library.sessionForRequest()
                 try Task.checkCancellation()
                 if section == nil {
-                    player.useAccount(library.account)
+                    player.useAccount()
                     await library.loadHomeItems(history: player.history)
                 }
                 if let show = investigationShow { try await library.load(show) }

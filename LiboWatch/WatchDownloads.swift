@@ -37,8 +37,16 @@ final class WatchDownloads {
 
     init(library: PodcastLibrary) {
         self.library = library
-        owner = library.account
+        owner = library.storageOwner
         restore()
+        library.cancelWatchDownloads = { [weak self] in
+            guard let self else { return }
+            self.generation = UUID()
+            self.worker?.cancel()
+            self.worker = nil
+            self.requests = []
+            self.persist()
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
@@ -51,10 +59,10 @@ final class WatchDownloads {
     private var key: String { "watch.download.requests." + (owner.map { "account." + $0 } ?? "guest") }
 
     func resume(retryWaiting: Bool = false) {
-        if owner != library.account {
+        if owner != library.storageOwner {
             generation = UUID()
             worker?.cancel(); worker = nil
-            owner = library.account
+            owner = library.storageOwner
             restore()
         }
         if retryWaiting {

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 enum EpisodeAudio {
     /// Returns a validated temporary file. The caller owns its removal or installation.
-    static func download(from url: URL, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> URL {
+    static func download(from url: URL, directory: URL = FileManager.default.temporaryDirectory, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> URL {
         let files = FileManager.default
         let delegate = DownloadProgressDelegate(onProgress: onProgress)
         let (temporary, response) = try await URLSession.shared.download(from: url, delegate: delegate)
@@ -29,7 +29,8 @@ enum EpisodeAudio {
         else if ["mp3", "m4a", "aac", "wav", "mp4"].contains(pathExtension) { ext = pathExtension }
         else { ext = "mp3" }
 
-        let audio = files.temporaryDirectory.appending(component: UUID().uuidString).appendingPathExtension(ext)
+        try Task.checkCancellation()
+        let audio = directory.appending(component: UUID().uuidString).appendingPathExtension(ext)
         try files.moveItem(at: temporary, to: audio)
         do {
             guard try await AVURLAsset(url: audio).load(.isPlayable) else { throw LibraryError.noAudio }

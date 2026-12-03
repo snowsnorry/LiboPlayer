@@ -8,15 +8,15 @@ Library opens with Following, Saved and Downloaded. Below them, Latest Episodes 
 
 On iPad, the collection links share a row and the search field and listening filter stay visible as you scroll. Tap the ellipsis on an episode or on the floating mini-player to open the same actions as a long press on an episode.
 
-Downloaded audio plays offline after restarting the app. Guest collections and each signed-in account have separate storage. Saved bookmarks can be changed offline and sync with the paired Apple Watch when available. Each device keeps its own downloads.
+Downloaded audio plays offline after restarting the app. Guest collections and each signed-in account have separate storage. Signed-in bookmarks and listening positions can be changed offline and sync through a private CloudKit database. Each device keeps its own downloads.
 
 ## Listening
 
-- Filter episodes by played status and mark individual episodes as played or unplayed. Finishing an episode also marks it as played. For signed-in listeners, both devices send these changes directly to the studio and retry offline changes when the app is active with internet access.
+- Filter episodes by played status and mark individual episodes as played or unplayed. Finishing an episode also marks it as played. For signed-in listeners, the devices send these changes directly to the studio and retry offline changes when the app is active with internet access.
 - Resume an episode from your saved position. When it ends, the player skips locked and completed episodes as it moves through the list.
 - Listen in the background, control playback from the Lock Screen, and choose a speed from 0.75× to 2×.
 
-The sign-in screen shows the studio’s Telegram button. After you approve the login, the app checks your account, saves the session in the iPhone Keychain and closes the screen automatically. Once signed in, tap the profile button to see your name and Telegram username or sign out. Confirming Sign Out clears the member token and switches to the guest library immediately, including offline. The public catalog refreshes in the background. When upgrading from the web-based player, the app can restore an existing website login. The app loads the catalog, episodes, search results and subscriptions directly over HTTPS. The public home page supplies the shows as embedded JSON. If the studio rejects a signed-in session, open the account page to sign in again. Subscription episodes require the corresponding access on your Libo/Libo account.
+Sign in with Telegram on iPhone or iPad. Devices using the same iCloud account can join after iCloud Keychain delivers the Studio credential and Studio confirms the profile. A local login also works without iCloud. Signing out clears downloads immediately on that device and on other joined devices when they next receive the change. Bookmarks and listening positions remain available on signing back in. The app loads the catalog, episodes, search results and subscriptions directly over HTTPS. The public home page supplies the shows as embedded JSON. If the studio rejects a signed-in session, open the account page to sign in again. Subscription episodes require the corresponding access on your Libo/Libo account.
 
 ## Session handling
 
@@ -34,9 +34,9 @@ Use Xcode on macOS with the iOS 26.1 SDK or later and a device or simulator runn
 
 ## Apple Watch
 
-Select the **LiboWatch** scheme in the same Xcode project and run it on Apple Watch (watchOS 10 or later). For physical devices, enable Developer Mode on both devices and select the same development team for both targets. If you change the iPhone bundle ID, update the watch bundle ID and its companion ID in WatchInfo.plist to match.
+Select the **LiboWatch** scheme in the same Xcode project and run it on Apple Watch (watchOS 10 or later). For physical devices, enable Developer Mode on both devices and select the same development team for both targets. If you change the iPhone bundle ID, update the watch bundle ID and the companion ID in the watch target’s build settings to match.
 
-Sign in once in the iPhone app and open Libo Player on the paired watch. **Account & Sync** at the top of the watch’s main menu shows when the account is connected. Its credential stays in the watch’s Keychain. Guests can also browse directly on the watch. On a run, the watch loads shows, searches and streams directly from the studio using Wi-Fi or an active cellular plan. Pair headphones to the watch for wireless listening. If the studio expires a member session, sign in again on the phone.
+Open **Account & Sync** on the watch to see iCloud status, request a sync or sign out. The watch contacts iCloud and Studio directly over Wi-Fi or cellular. An initial Telegram sign-in or an expired credential can be confirmed on either iPhone or iPad. Guests can browse directly on the watch.
 
 Tap an episode to play and swipe left for **More**. **Save** syncs a bookmark. **Download** keeps audio on the device where you selected it. **Library → Downloaded → On Watch** identifies episodes ready to play without a network. The watch persists its download queue and can retry unfinished requests when the app runs again.
 
@@ -69,3 +69,20 @@ mkdir -p build
 xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/EpisodeCollection.swift Tests/EpisodeCollectionChecks.swift -o build/collection-checks
 ./build/collection-checks
 ```
+
+
+## Check iCloud synchronization
+
+Both targets use the container `iCloud.app.olegphilippov.liboplayer` and the shared Keychain group `$(AppIdentifierPrefix)app.olegphilippov.liboplayer.shared`. Keep both capabilities and Push Notifications enabled in the provisioning profiles. The private zone `LiboLibrary` holds `StudioSession` and `LibraryEntry`. The app fetches by record ID and zone changes and requires no custom query indexes.
+
+Run the deterministic checks on macOS with synthetic data:
+
+```sh
+mkdir -p build
+xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/StudioCredential.swift LiboPlayer/StudioPayload.swift LiboPlayer/StudioSession.swift LiboPlayer/CloudStore.swift Tests/CloudLibraryChecks.swift -o build/cloud-checks
+./build/cloud-checks
+```
+
+For the hardware check, use a Debug build and pass `-LiboCloudProbe pad run1 watch` on iPad and `-LiboCloudProbe watch run1 pad` on Watch. Start both within one minute. Use the same fresh run label on both devices each time. The diagnostic opens in place of the player, writes a synthetic nonce in a separate private zone and Keychain service, and reports CloudKit arrival and matching Keychain data separately. The device console also reports successful APNs registration. Repeat with the phone powered off, after locking and restarting, and with iCloud Keychain disabled. The probe is excluded from Release builds.
+
+Before TestFlight, verify both directions on physical devices, exercise the session and offline cases in [the acceptance plan](docs/PLAN.md), and deploy the verified development schema to production in CloudKit Console.

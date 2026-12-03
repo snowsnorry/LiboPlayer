@@ -8,5 +8,6 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
 </array>
-<key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>UIBackgroundModes</key><array><string>audio</string><string>remote-notification</string></array>
+<key>LiboKeychainGroup</key><string>$(AppIdentifierPrefix)app.olegphilippov.liboplayer.shared</string>
 </dict></plist>

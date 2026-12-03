@@ -15,6 +15,12 @@ struct WatchCatalogCache {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    func clear() throws {
+        try Self.writer.sync {
+            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        }
+    }
+
     func read<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let data = try? Data(contentsOf: directory.appending(component: Self.key(key))) else { return nil }
         return try? JSONDecoder().decode(type, from: data)

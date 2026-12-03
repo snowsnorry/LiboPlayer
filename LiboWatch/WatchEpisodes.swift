@@ -32,7 +32,7 @@ struct WatchEpisodeRow: View {
     var body: some View {
         let show = library.show(for: episode) ?? fallbackShow
         Button {
-            if episode.locked { openMenu() }
+            if episode.locked || library.unavailableIDs.contains(episode.id) { openMenu() }
             else {
                 if player.current?.id != episode.id || !player.playing { player.toggle(episode, from: source) }
                 player.expanded = true
@@ -45,7 +45,7 @@ struct WatchEpisodeRow: View {
                     Text(episode.name).episodeTitle().lineLimit(2)
                     HStack(spacing: 4) {
                         status
-                        if library.collection.isSaved(episode.id) { Image(systemName: "bookmark.fill").accessibilityLabel(Text(LocalizedStringResource("episode.status.saved", defaultValue: "Saved"))) }
+                        if library.isSaved(episode.id) { Image(systemName: "bookmark.fill").accessibilityLabel(Text(LocalizedStringResource("episode.status.saved", defaultValue: "Saved"))) }
                         if player.isFinished(episode) { Image(systemName: "checkmark").accessibilityLabel(Text(LocalizedStringResource("episode.status.played", defaultValue: "Played"))) }
                     }.font(.caption2).foregroundStyle(.secondary)
                 }
@@ -59,7 +59,8 @@ struct WatchEpisodeRow: View {
     }
 
     @ViewBuilder private var status: some View {
-        if episode.locked { Label("Subscription required", systemImage: "lock.fill") }
+        if library.unavailableIDs.contains(episode.id) { Text("Unavailable") }
+        else if episode.locked { Label("Subscription required", systemImage: "lock.fill") }
         else if source == .downloaded, library.collection.localURL(episode.id) != nil {
             Label("On Watch", systemImage: "checkmark.circle.fill").foregroundStyle(.purple)
         } else if let request = downloads.requests.first(where: { $0.id == episode.id }) {
@@ -94,7 +95,7 @@ struct WatchEpisodeActions: View {
             Button(playedAction, systemImage: played ? "arrow.counterclockwise" : "checkmark.circle") {
                 Task { await player.mark(episode, played: !played); dismiss() }
             }
-            let saved = library.collection.isSaved(episode.id)
+            let saved = library.isSaved(episode.id)
             let saveAction: LocalizedStringKey = saved ? "Unsave" : "Save"
             Button(saveAction, systemImage: saved ? "bookmark.slash" : "bookmark") {
                 library.setSaved(!saved, for: episode); dismiss()
@@ -107,7 +108,7 @@ struct WatchEpisodeActions: View {
                 }
                 Button("Cancel Download", systemImage: "xmark.circle") { downloads.cancel(episode); dismiss() }
             } else {
-                Button("Download", systemImage: "arrow.down.circle") { downloads.enqueue(episode); dismiss() }.disabled(episode.locked)
+                Button("Download", systemImage: "arrow.down.circle") { downloads.enqueue(episode); dismiss() }.disabled(episode.locked || library.unavailableIDs.contains(episode.id))
             }
             NavigationLink { WatchEpisodeDetails(episode: episode) } label: { Label("Episode Details", systemImage: "info.circle") }
             if episode.locked { NavigationLink { WatchAccount() } label: { Label("Account & Sync", systemImage: "lock.fill") } }

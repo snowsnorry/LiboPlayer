@@ -455,7 +455,7 @@ struct CollectionEpisodes: View {
 
     var body: some View {
         let saved = section == .saved
-        let rows = saved ? library.collection.saved : library.collection.downloaded
+        let rows = saved ? library.savedEpisodes : library.collection.downloaded
         Group {
             if rows.isEmpty {
                 if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
@@ -464,6 +464,7 @@ struct CollectionEpisodes: View {
                 EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, openShow: openShow, openDetails: openDetails)
             }
         }
+        .task(id: library.ready) { if saved { await library.checkSavedAvailability() } }
         .searchable(text: $query.title, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episode titles")
     }
 }

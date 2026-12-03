@@ -49,7 +49,9 @@ struct AccountPanel<Content: View>: View {
 }
 
 struct AccountProfileScreen: View {
+    let signIn: () -> Void
     @Environment(PodcastLibrary.self) private var library
+    @Environment(CloudCoordinator.self) private var cloud
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingSignOut = false
     @State private var errorMessage: String?
@@ -80,6 +82,11 @@ struct AccountProfileScreen: View {
                             }
                         }
                     }
+                    Text(cloud.status).font(.footnote).foregroundStyle(.secondary)
+                    if library.needsReauthentication {
+                        Button("Sign in with Telegram", action: signIn)
+                    }
+                    Button("Sync Now") { cloud.synchronize() }.disabled(cloud.working)
                     Divider()
                     Button { confirmingSignOut = true } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
@@ -100,7 +107,7 @@ struct AccountProfileScreen: View {
                     Task { await library.refresh(quietIfCached: true) }
                 } catch { errorMessage = LibraryError.message(for: error) }
             }
-        } message: { Text("You’ll continue as a guest.") }
+        } message: { Text(library.signOutMessage) }
         .alert("Libo/Libo", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("Close", role: .cancel) {}
         } message: { Text(errorMessage ?? "") }

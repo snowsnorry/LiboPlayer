@@ -69,6 +69,7 @@ struct Episode: Codable, Identifiable, Hashable {
 }
 
 struct ListeningHistory: Codable {
+    var appliedCloudRevision: [String: String]?
     var positions: [String: Double] = [:]
     var recentIDs: [String]?
     var resumeEpisodes: [String: Episode]?
