@@ -298,7 +298,7 @@ final class PodcastLibrary {
             }
             try await download(episode, to: shelf)
         } catch {
-            if shelf === collection { message = (error as? LibraryError)?.errorDescription ?? String(localized: "Couldn’t update the download. Try again.") }
+            if shelf === collection { message = (error as? LibraryError)?.errorDescription ?? AppLocalization.string("Couldn’t update the download. Try again.") }
         }
     }
 
@@ -435,9 +435,9 @@ final class PodcastLibrary {
 
     var signOutMessage: String {
         if currentCredential?.joinedCloud == true || currentCredential?.publicationBase != nil {
-            return String(localized: "You’ll sign out on all connected devices. Downloaded episodes will be removed. Bookmarks and listening positions will be kept.")
+            return AppLocalization.string("You’ll sign out on all connected devices. Downloaded episodes will be removed. Bookmarks and listening positions will be kept.")
         }
-        return String(localized: "You’ll sign out on this device. Downloaded episodes will be removed. Bookmarks and listening positions will be kept.")
+        return AppLocalization.string("You’ll sign out on this device. Downloaded episodes will be removed. Bookmarks and listening positions will be kept.")
     }
 
     func signOut() throws {
@@ -739,7 +739,7 @@ final class PodcastLibrary {
             subscriptions = updated
             rebuildFeed()
         } catch {
-            if generation == identityGeneration { message = String(localized: "Couldn’t update your followed shows. Refresh the catalog and try again.") }
+            if generation == identityGeneration { message = AppLocalization.string("Couldn’t update your followed shows. Refresh the catalog and try again.") }
         }
     }
 

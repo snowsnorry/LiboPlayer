@@ -10,9 +10,9 @@ struct WatchCatalog: View {
 
     private var title: String {
         switch route {
-        case .allShows: String(localized: "All Shows")
-        case .following: String(localized: "Following")
-        case .latest: String(localized: "Latest Episodes")
+        case .allShows: AppLocalization.string("All Shows")
+        case .following: AppLocalization.string("Following")
+        case .latest: AppLocalization.string("Latest Episodes")
         case .show: ""
         default: ""
         }

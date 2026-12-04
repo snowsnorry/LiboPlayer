@@ -24,7 +24,7 @@ struct WatchHomeSections: View {
                 }
             }
         }
-        .navigationTitle(section?.title(in: library.home) ?? String(localized: "Home"))
+        .navigationTitle(section?.title(in: library.home) ?? AppLocalization.string("Home"))
         .task(id: LoadKey(section: section, session: ObjectIdentifier(library.session), retry: retry)) {
             failure = nil
             loading = true
@@ -111,9 +111,9 @@ private struct WatchSectionLabel: View {
     private static let badges = NSCache<NSString, CGImage>()
 
     private var badgeImage: CGImage? {
-        let key = "\(count.formatted())-\(digitSize)-\(scale)" as NSString
+        let key = "\(count.formatted(.number.locale(AppLocalization.locale)))-\(digitSize)-\(scale)" as NSString
         if let cached = Self.badges.object(forKey: key) { return cached }
-        let renderer = ImageRenderer(content: Text(count.formatted())
+        let renderer = ImageRenderer(content: Text(count.formatted(.number.locale(AppLocalization.locale)))
             .font(.system(size: digitSize, weight: .medium))
             .foregroundStyle(.white.opacity(0.82))
             .padding(.horizontal, 4)

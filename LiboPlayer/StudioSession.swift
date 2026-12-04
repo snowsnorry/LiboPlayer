@@ -21,13 +21,13 @@ enum LibraryError: LocalizedError {
     case unavailable, timedOut, offline, expired, noAudio, locked, missingResource, removedResource
     var errorDescription: String? {
         switch self {
-        case .missingResource, .removedResource: String(localized: "The requested item is no longer available.")
-        case .unavailable: String(localized: "Couldn’t load Libo/Libo. Try again.")
-        case .timedOut: String(localized: "Libo/Libo took too long to respond. Try again.")
-        case .offline: String(localized: "You’re offline. Check your internet connection and try again.")
-        case .expired: String(localized: "Sign in with Telegram to confirm your account.")
-        case .noAudio: String(localized: "Audio is currently unavailable for this episode.")
-        case .locked: String(localized: "This episode requires a Libo/Libo subscription.")
+        case .missingResource, .removedResource: AppLocalization.string("The requested item is no longer available.")
+        case .unavailable: AppLocalization.string("Couldn’t load Libo/Libo. Try again.")
+        case .timedOut: AppLocalization.string("Libo/Libo took too long to respond. Try again.")
+        case .offline: AppLocalization.string("You’re offline. Check your internet connection and try again.")
+        case .expired: AppLocalization.string("Sign in with Telegram to confirm your account.")
+        case .noAudio: AppLocalization.string("Audio is currently unavailable for this episode.")
+        case .locked: AppLocalization.string("This episode requires a Libo/Libo subscription.")
         }
     }
     static func message(for error: Error) -> String {

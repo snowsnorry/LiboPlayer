@@ -199,7 +199,7 @@ struct LibraryScreen: View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: LibraryTab.home.icon, value: LibraryTab.home) { screen(for: .home) }
             Tab("Library", systemImage: LibraryTab.library.icon, value: LibraryTab.library) { screen(for: .library) }
-            Tab(value: LibraryTab.search, role: .search) { screen(for: .search) }
+            Tab("Search", systemImage: LibraryTab.search.icon, value: LibraryTab.search, role: .search) { screen(for: .search) }
         }
     }
 

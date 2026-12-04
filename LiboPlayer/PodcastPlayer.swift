@@ -459,7 +459,7 @@ final class PodcastPlayer {
             } catch {
                 guard !Task.isCancelled else { return }
                 loading = false
-                message = String(localized: "Couldn’t start this episode. Try again.")
+                message = AppLocalization.string("Couldn’t start this episode. Try again.")
             }
         }
     }
@@ -477,7 +477,7 @@ final class PodcastPlayer {
             Task { @MainActor in
                 guard let self, self.engine.currentItem === item else { return }
                 self.clearItem()
-                self.message = String(localized: "Couldn’t play the audio. Check your connection and try again.")
+                self.message = AppLocalization.string("Couldn’t play the audio. Check your connection and try again.")
             }
         }
     }
@@ -540,7 +540,7 @@ final class PodcastPlayer {
                     setAudioSession(active: false)
                 }
             } catch {
-                if !Task.isCancelled { message = String(localized: "Couldn’t load the next episode.") }
+                if !Task.isCancelled { message = AppLocalization.string("Couldn’t load the next episode.") }
             }
         }
         #endif
@@ -587,7 +587,7 @@ final class PodcastPlayer {
             } catch {
                 guard !Task.isCancelled else { return }
                 loading = false
-                message = String(localized: "Check the audio output on your watch and try again.")
+                message = AppLocalization.string("Check the audio output on your watch and try again.")
             }
         }
         #else

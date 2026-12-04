@@ -20,12 +20,12 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         case waiting, signedOut, retry, expired, waitingForToken, synced
         var text: String {
             switch self {
-            case .waiting: String(localized: "Waiting for iCloud.")
-            case .signedOut: String(localized: "iCloud is signed out.")
-            case .retry: String(localized: "iCloud sync is waiting. Try again.")
-            case .expired: String(localized: "Sign in with Telegram to confirm your account.")
-            case .waitingForToken: String(localized: "Waiting for the session in iCloud Keychain.")
-            case .synced: String(localized: "Library synced with iCloud.")
+            case .waiting: AppLocalization.string("Waiting for iCloud.")
+            case .signedOut: AppLocalization.string("iCloud is signed out.")
+            case .retry: AppLocalization.string("iCloud sync is waiting. Try again.")
+            case .expired: AppLocalization.string("Sign in with Telegram to confirm your account.")
+            case .waitingForToken: AppLocalization.string("Waiting for the session in iCloud Keychain.")
+            case .synced: AppLocalization.string("Library synced with iCloud.")
             }
         }
     }

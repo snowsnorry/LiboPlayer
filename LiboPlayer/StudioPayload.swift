@@ -13,14 +13,14 @@ enum HomeSection: Codable, Hashable {
 
     func title(in home: StudioHome) -> String {
         switch self {
-        case .listening: String(localized: "Continue Listening")
+        case .listening: AppLocalization.string("Continue Listening")
         case .selection(let id): home.selections.first { $0.id == id }?.title ?? ""
-        case .editors: String(localized: "Editors’ Picks")
-        case .investigations: String(localized: "Editorial Investigations")
+        case .editors: AppLocalization.string("Editors’ Picks")
+        case .investigations: AppLocalization.string("Editorial Investigations")
         case .investigation(let id): home.investigations.first { $0.id == id }?.title ?? ""
-        case .weekly: String(localized: "New This Week")
-        case .top: String(localized: "Top This Month")
-        case .allShows: String(localized: "All Shows")
+        case .weekly: AppLocalization.string("New This Week")
+        case .top: AppLocalization.string("Top This Month")
+        case .allShows: AppLocalization.string("All Shows")
         }
     }
 }
@@ -177,7 +177,7 @@ enum StudioPayload {
                   !feed.isEmpty, row["active"] as? Bool != false, seen.insert(id).inserted else { return nil }
             let locked = locked(row, paid: paid, guide: guide)
             let name = row["name"] as? String
-            return Episode(id: id, showID: feed, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled Episode"),
+            return Episode(id: id, showID: feed, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? AppLocalization.string("Untitled Episode"),
                            published: timestamp(row["createdAt"]), duration: number(row["length"]),
                            locked: locked, played: flag(row["played"]), artwork: artwork(row, fallback: "pic"),
                            track: locked ? nil : row["track"] as? String,

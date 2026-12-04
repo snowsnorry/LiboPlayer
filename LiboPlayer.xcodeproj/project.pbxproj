@@ -14,6 +14,7 @@
 		2000000000000000000000CA /* LiboPlayer/PodcastPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000066 /* LiboPlayer/PodcastPlayer.swift */; };
 		2000000000000000000000CB /* LiboPlayer/Episode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000067 /* LiboPlayer/Episode.swift */; };
 		2000000000000000000000CC /* LiboPlayer/StudioPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000068 /* LiboPlayer/StudioPayload.swift */; };
+		200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */; };
 		2000000000000000000000CD /* LiboPlayer/StudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000069 /* LiboPlayer/StudioSession.swift */; };
 		2000000000000000000000CE /* LiboPlayer/StudioCredential.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006A /* LiboPlayer/StudioCredential.swift */; };
 		2000000000000000000000CF /* LiboPlayer/EpisodeAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */; };
@@ -59,6 +60,7 @@
 		200000000000000000000066 /* LiboPlayer/PodcastPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/PodcastPlayer.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000067 /* LiboPlayer/Episode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/Episode.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000068 /* LiboPlayer/StudioPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioPayload.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/AppLocalization.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000069 /* LiboPlayer/StudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioSession.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006A /* LiboPlayer/StudioCredential.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioCredential.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/EpisodeAudio.swift; sourceTree = SOURCE_ROOT; };
@@ -122,6 +124,7 @@
 				200000000000000000000066 /* LiboPlayer/PodcastPlayer.swift */,
 				200000000000000000000067 /* LiboPlayer/Episode.swift */,
 				200000000000000000000068 /* LiboPlayer/StudioPayload.swift */,
+				200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */,
 				20000000000000000000006F /* LiboPlayer/StudioDescription.swift */,
 				200000000000000000000069 /* LiboPlayer/StudioSession.swift */,
 				20000000000000000000006A /* LiboPlayer/StudioCredential.swift */,
@@ -247,6 +250,7 @@
 				2000000000000000000000CA /* LiboPlayer/PodcastPlayer.swift in Sources */,
 				2000000000000000000000CB /* LiboPlayer/Episode.swift in Sources */,
 				2000000000000000000000CC /* LiboPlayer/StudioPayload.swift in Sources */,
+				200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */,
 				2000000000000000000000D3 /* LiboPlayer/StudioDescription.swift in Sources */,
 				2000000000000000000000CD /* LiboPlayer/StudioSession.swift in Sources */,
 				2000000000000000000000CE /* LiboPlayer/StudioCredential.swift in Sources */,

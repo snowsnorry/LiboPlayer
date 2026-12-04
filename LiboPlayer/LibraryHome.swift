@@ -337,7 +337,6 @@ struct EpisodeSearchBar: UIViewRepresentable {
     var editingChanged: ((Bool) -> Void)?
     var edge: LibrarySearchEdge?
     var pinned = false
-    @Environment(\.locale) private var locale
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -353,7 +352,7 @@ struct EpisodeSearchBar: UIViewRepresentable {
         edge?.attach(bar, pinned: pinned)
         context.coordinator.text = $text
         context.coordinator.editingChanged = editingChanged
-        bar.placeholder = String(localized: "Search episode titles", locale: locale)
+        bar.placeholder = AppLocalization.string("Search episode titles")
         if bar.text != text { bar.text = text }
     }
 

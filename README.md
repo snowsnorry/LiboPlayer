@@ -56,7 +56,7 @@ These checks use local fixtures for guest renewal, expired member sessions, cata
 
 ```sh
 mkdir -p build
-xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/StudioCredential.swift LiboPlayer/StudioPayload.swift LiboPlayer/StudioSession.swift Tests/StudioSessionChecks.swift -o build/studio-checks
+xcrun swiftc LiboPlayer/AppLocalization.swift LiboPlayer/Episode.swift LiboPlayer/StudioCredential.swift LiboPlayer/StudioPayload.swift LiboPlayer/StudioSession.swift Tests/StudioSessionChecks.swift -o build/studio-checks
 ./build/studio-checks
 ```
 
@@ -79,7 +79,7 @@ Run the deterministic checks on macOS with synthetic data:
 
 ```sh
 mkdir -p build
-xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/StudioCredential.swift LiboPlayer/StudioPayload.swift LiboPlayer/StudioSession.swift LiboPlayer/CloudStore.swift Tests/CloudLibraryChecks.swift -o build/cloud-checks
+xcrun swiftc LiboPlayer/AppLocalization.swift LiboPlayer/Episode.swift LiboPlayer/StudioCredential.swift LiboPlayer/StudioPayload.swift LiboPlayer/StudioSession.swift LiboPlayer/CloudStore.swift Tests/CloudLibraryChecks.swift -o build/cloud-checks
 ./build/cloud-checks
 ```
 

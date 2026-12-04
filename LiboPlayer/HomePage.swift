@@ -210,7 +210,7 @@ private struct CountedHeading: UIViewRepresentable {
     func updateUIView(_ label: UILabel, context: Context) {
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
-        let number = NSAttributedString(string: count.formatted(), attributes: [
+        let number = NSAttributedString(string: count.formatted(.number.locale(AppLocalization.locale)), attributes: [
             .font: UIFont.systemFont(ofSize: digitSize, weight: .medium),
             .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traits)
         ])

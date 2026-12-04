@@ -30,6 +30,7 @@ struct LiboWatchApp: App {
         WindowGroup {
             WatchHome()
                 .environment(library).environment(player).environment(cloud).environment(downloads)
+                .environment(\.locale, AppLocalization.locale)
                 .task(id: phase) { if phase == .active { await cloud.whileActive() } }
                 .task(id: ObjectIdentifier(library.session)) {
                     if !library.ready { await library.refresh(quietIfCached: true) }

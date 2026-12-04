@@ -76,7 +76,7 @@ struct AccountProfileScreen: View {
                         .frame(width: 54, height: 54)
                         .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(library.profile?.name ?? String(localized: "Profile")).font(.headline)
+                            Text(library.profile?.name ?? AppLocalization.string("Profile")).font(.headline)
                             if let username = library.profile?.username {
                                 Text(verbatim: "@" + username).foregroundStyle(.secondary)
                             }

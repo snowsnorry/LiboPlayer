@@ -26,6 +26,7 @@ struct LiboPlayerApp: App {
     var body: some Scene {
         WindowGroup {
             LibraryScreen().environment(library).environment(player).environment(cloud)
+                .environment(\.locale, AppLocalization.locale)
                 .task(id: phase) { if phase == .active { await cloud.whileActive() } }
         }
     }

@@ -150,7 +150,7 @@ struct PlayerSheet: View {
     }
 
     private func clock(_ seconds: Double) -> String {
-        Duration.seconds(Int(max(0, seconds))).formatted(.time(pattern: .minuteSecond))
+        Duration.seconds(Int(max(0, seconds))).formatted(.time(pattern: .minuteSecond).locale(AppLocalization.locale))
     }
 }
 
@@ -161,15 +161,15 @@ private struct PlaybackSpeedMenu: View {
         Menu {
             Picker("Playback speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
                 ForEach([Float(0.75), 1, 1.25, 1.5, 1.75, 2], id: \.self) { rate in
-                    Text(verbatim: "\(rate.formatted())×").tag(rate)
+                    Text(verbatim: "\(rate.formatted(.number.locale(AppLocalization.locale)))×").tag(rate)
                 }
             }
         } label: {
-            Text(verbatim: "\(player.speed.formatted())×").font(.headline.monospacedDigit())
+            Text(verbatim: "\(player.speed.formatted(.number.locale(AppLocalization.locale)))×").font(.headline.monospacedDigit())
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Playback speed")
-        .accessibilityValue(Text(verbatim: "\(player.speed.formatted())×"))
+        .accessibilityValue(Text(verbatim: "\(player.speed.formatted(.number.locale(AppLocalization.locale)))×"))
     }
 }
 

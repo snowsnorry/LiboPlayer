@@ -145,7 +145,7 @@ struct WatchAccount: View {
     var body: some View {
         List {
             if library.isSignedIn {
-                Label(library.profile?.name ?? String(localized: "Connected"), systemImage: "person.crop.circle")
+                Label(library.profile?.name ?? AppLocalization.string("Connected"), systemImage: "person.crop.circle")
             } else {
                 Text("Sign in on iPhone or iPad to connect through iCloud.")
             }

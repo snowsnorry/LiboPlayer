@@ -65,10 +65,10 @@ struct EpisodeList: View {
 
     private func seasonTitle(_ selection: EpisodeQuery.Season?) -> String {
         switch selection {
-        case nil, .latest: String(localized: "All Seasons")
-        case .other: String(localized: "Other")
+        case nil, .latest: AppLocalization.string("All Seasons")
+        case .other: AppLocalization.string("Other")
         case .numbered(let number):
-            String(localized: "Season \(number)")
+            AppLocalization.string("Season \(number)")
         }
     }
 
@@ -445,7 +445,7 @@ struct EpisodePlaybackButton: View {
 
     private func timeLabel(_ remainingTime: Duration?, hasProgress: Bool) -> Text {
         guard let remainingTime else { return Text("") }
-        let time = remainingTime.formatted(.units(allowed: [.hours, .minutes], width: .wide))
+        let time = remainingTime.formatted(.units(allowed: [.hours, .minutes], width: .wide).locale(AppLocalization.locale))
         return hasProgress ? Text("\(time) left") : Text(verbatim: time)
     }
 }

@@ -78,7 +78,7 @@ private struct WatchPlaybackFace: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.center)
-                    Text("\(Duration.seconds(max(0, player.duration - player.position)).formatted(.time(pattern: .minuteSecond))) left")
+                    Text("\(Duration.seconds(max(0, player.duration - player.position)).formatted(.time(pattern: .minuteSecond).locale(AppLocalization.locale))) left")
                         .font(.caption2)
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.76))
@@ -150,7 +150,7 @@ private struct WatchPlaybackOptions: View {
         List {
             Picker("Speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
                 ForEach([0.75, 1, 1.25, 1.5, 1.75, 2] as [Float], id: \.self) { value in
-                    Text("\(value.formatted())×").tag(value)
+                    Text("\(value.formatted(.number.locale(AppLocalization.locale)))×").tag(value)
                 }
             }
             NavigationLink {
