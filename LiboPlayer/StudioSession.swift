@@ -187,12 +187,12 @@ final class StudioSession {
         return user
     }
 
-    func playedIDs() async throws -> Set<String> {
+    func memberState() async throws -> (played: Set<String>, membership: StudioMembership?) {
         let user = try await profile()
         guard let owner = credential?.accountID, StudioPayload.identifier(user["tgId"]) == owner else {
             throw LibraryError.expired
         }
-        return Set(StudioPayload.played(user["played"]))
+        return (Set(StudioPayload.played(user["played"])), StudioMembership(user: user))
     }
 
     private func readSubscriptions() async throws -> [String: String] {

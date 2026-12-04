@@ -48,7 +48,7 @@ struct WatchCatalog: View {
                 Button("Try Again") { attempt += 1 }
                 NavigationLink("Open Downloaded", value: WatchRoute.downloaded)
                 if error == LibraryError.expired.localizedDescription {
-                    NavigationLink("Account & Sync", value: WatchRoute.account)
+                    NavigationLink("Account", value: WatchRoute.account)
                 }
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity)
@@ -105,7 +105,7 @@ struct WatchCatalog: View {
 
     @ViewBuilder private var emptySubscriptions: some View {
         Text("No Followed Shows")
-        if library.account == nil { NavigationLink("Account & Sync", value: WatchRoute.account) }
+        if library.account == nil { NavigationLink("Account", value: WatchRoute.account) }
         else { NavigationLink("Browse Shows", value: WatchRoute.allShows) }
     }
 

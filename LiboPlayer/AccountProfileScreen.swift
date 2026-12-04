@@ -31,6 +31,7 @@ private struct AccountPanelHeight: CustomPresentationDetent {
 
 struct AccountPanel<Content: View>: View {
     var expanded = false
+    var compactDetent = PresentationDetent.custom(AccountPanelHeight.self)
     var closeDisabled = false
     let close: () -> Void
     @ViewBuilder let content: () -> Content
@@ -43,8 +44,64 @@ struct AccountPanel<Content: View>: View {
         .padding(.horizontal, 24)
         .padding(.top, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .presentationDetents(expanded ? [.large] : [.custom(AccountPanelHeight.self)])
+        .presentationDetents(expanded ? [.large] : [compactDetent])
         .presentationDragIndicator(.visible)
+    }
+}
+
+private enum ProfilePanelHeight: CustomPresentationDetent {
+    static func height(in context: Context) -> CGFloat? {
+        context.dynamicTypeSize.isAccessibilitySize ? context.maxDetentValue : min(450, context.maxDetentValue)
+    }
+}
+
+private struct MembershipCard: View {
+    let membership: StudioMembership?
+    let loading: Bool
+    @Environment(\.locale) private var locale
+
+    private var status: Text {
+        switch membership {
+        case .inactive: Text("Subscription inactive")
+        case .permanent: Text("Always active")
+        case .active(let date?, _):
+            Text("Active until \(date.formatted(.dateTime.day().month(.wide).year().locale(locale)))")
+        case .active: Text("Subscription active")
+        case nil: loading ? Text("Checking subscription…") : Text("Subscription status unavailable")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: "ЛИБО/ЛИБО+")
+                    .font(.headline.weight(.black))
+                    .foregroundStyle(.yellow)
+                status.font(.headline)
+            }
+            .accessibilityElement(children: .combine)
+            if let membership, let url = membership.telegramURL {
+                let title: LocalizedStringKey = membership == .inactive ? "Get a subscription" : "Manage subscription"
+                Link(destination: url) {
+                    Label(title, systemImage: "paperplane")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(.white, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Telegram")
+                Text("Opens Telegram").font(.footnote)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white)
+        .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -56,21 +113,15 @@ struct AccountProfileScreen: View {
     @State private var confirmingSignOut = false
     @State private var errorMessage: String?
 
-    private var initials: String {
-        let words = library.profile?.name?.split(whereSeparator: { $0.isWhitespace }) ?? []
-        let initials = [words.first, words.count > 1 ? words.last : nil].compactMap { $0?.first }
-        return String(initials).uppercased()
-    }
-
     var body: some View {
-        AccountPanel(close: { dismiss() }) {
+        AccountPanel(compactDetent: .custom(ProfilePanelHeight.self), close: { dismiss() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 14) {
                         ZStack {
                             Circle().fill(.purple.opacity(0.12))
-                            if initials.isEmpty { Image(systemName: "person.fill") }
-                            else { Text(verbatim: initials).font(.headline) }
+                            if let initials = library.profile?.initials { Text(verbatim: initials).font(.headline) }
+                            else { Image(systemName: "person.fill") }
                         }
                         .foregroundStyle(.purple)
                         .frame(width: 54, height: 54)
@@ -82,11 +133,12 @@ struct AccountProfileScreen: View {
                             }
                         }
                     }
-                    Text(cloud.status).font(.footnote).foregroundStyle(.secondary)
+                    MembershipCard(membership: library.needsReauthentication ? nil : library.profile?.membership,
+                                   loading: library.busy && !library.needsReauthentication)
+                    Label(cloud.status, systemImage: "icloud").font(.footnote).foregroundStyle(.secondary)
                     if library.needsReauthentication {
                         Button("Sign in with Telegram", action: signIn)
                     }
-                    Button("Sync Now") { cloud.synchronize() }.disabled(cloud.working)
                     Divider()
                     Button { confirmingSignOut = true } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")

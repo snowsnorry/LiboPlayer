@@ -32,7 +32,7 @@ struct WatchHome: View {
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.path) {
             List {
-                link("Account & Sync", "person.crop.circle", .account)
+                link("Account", "person.crop.circle", .account)
                 link("Home", "house", .home)
                 link("Library", "rectangle.stack", .library)
                 link("Search", "magnifyingglass", .search)
@@ -136,34 +136,6 @@ private struct WatchEmptySaved: View {
         } description: { Text("Swipe left on an episode, tap More, then Save.") }
         actions: { NavigationLink("Browse Shows", value: WatchRoute.allShows) }
     }
-}
-
-struct WatchAccount: View {
-    @Environment(PodcastLibrary.self) private var library
-    @Environment(CloudCoordinator.self) private var cloud
-    @State private var confirming = false
-    var body: some View {
-        List {
-            if library.isSignedIn {
-                Label(library.profile?.name ?? AppLocalization.string("Connected"), systemImage: "person.crop.circle")
-            } else {
-                Text("Sign in on iPhone or iPad to connect through iCloud.")
-            }
-            Text(cloud.status).font(.footnote)
-            Button("Sync Now") { cloud.synchronize() }.disabled(cloud.working)
-            if library.isSignedIn {
-                Button("Sign Out", role: .destructive) { confirming = true }
-            }
-        }
-        .navigationTitle("Account & Sync")
-        .alert("Sign out?", isPresented: $confirming) {
-            Button("Cancel", role: .cancel) {}
-            Button("Sign Out", role: .destructive) {
-                do { try library.signOut() } catch { library.message = LibraryError.message(for: error) }
-            }
-        } message: { Text(library.signOutMessage) }
-    }
-
 }
 
 struct WatchArt: View {

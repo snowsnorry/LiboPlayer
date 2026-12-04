@@ -699,15 +699,19 @@ final class PodcastLibrary {
     func refreshPlayed(for owner: String) async throws -> StudioSession {
         let source = try await sessionForRequest()
         guard source.credential?.accountID == owner, account == owner else { throw CancellationError() }
-        let ids: Set<String>
-        do { ids = try await source.playedIDs() }
+        let state: (played: Set<String>, membership: StudioMembership?)
+        do { state = try await source.memberState() }
         catch LibraryError.expired {
             if source === session { needsReauthentication = true }
             throw LibraryError.expired
         }
         try Task.checkCancellation()
         guard source === session else { throw CancellationError() }
-        storePlayed(ids)
+        storePlayed(state.played)
+        if state.membership != profile?.membership {
+            // A change in Tribute can also change which episodes the catalog unlocks.
+            return try await reloadCatalog()
+        }
         return source
     }
 

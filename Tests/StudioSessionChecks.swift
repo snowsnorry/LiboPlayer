@@ -44,7 +44,7 @@ private final class FixtureAPI: URLProtocol {
                 return
             case "Bearer member-fixture":
                 precondition(request.value(forHTTPHeaderField: "webAuthed") == "true")
-                body = #"{"user":{"tgId":123,"first_name":" Анна ","last_name":"Ли","username":"@annali","paid":true,"guide":false,"played":{"a":\#(Self.played),"b":false}}}"#
+                body = #"{"user":{"tgId":123,"first_name":" Анна ","last_name":"Ли","username":"@annali","paid":true,"paidTill":{"_seconds":2000000000},"guide":false,"played":{"a":\#(Self.played),"b":false}}}"#
             case "Bearer guest-fixture":
                 precondition(request.value(forHTTPHeaderField: "webAuthed") == nil)
                 body = #"{"user":{"paid":false,"guide":false}}"#
@@ -121,6 +121,20 @@ struct StudioSessionChecks {
         precondition(session.credential?.accountID == "123")
         precondition(session.credential?.profile?.name == "Анна Ли")
         precondition(session.credential?.profile?.username == "annali")
+        let dated = StudioMembership.active(until: Date(timeIntervalSince1970: 2_000_000_000), custom: false)
+        precondition(session.credential?.profile?.membership == dated)
+        precondition(dated.telegramURL?.absoluteString == "https://telegram.me/tribute/app?startapp=lL2ZvbGxvd2VyL3N1YnNjcmlwdGlvbnM=")
+        precondition(StudioMembership(user: ["paid": true, "paidTill": "2033-05-18T03:33:20.000Z"]) == dated)
+        precondition(StudioMembership(user: ["paid": true, "paidTill": 2_000_000_000_000]) == dated)
+        precondition(StudioMembership(user: ["paid": true, "paidTill": "unknown"]) == .active(until: nil, custom: false))
+        precondition(StudioMembership(user: ["paid": true, "forcePaid": true]) == .permanent)
+        precondition(StudioMembership.permanent.telegramURL == nil)
+        precondition(StudioMembership(user: ["paid": true, "customPaid": true]) == .active(until: nil, custom: true))
+        precondition(StudioMembership.active(until: nil, custom: true).telegramURL == nil)
+        precondition(StudioMembership(user: ["paid": false]) == .inactive)
+        precondition(StudioMembership.inactive.telegramURL?.absoluteString == "https://telegram.me/tribute/app?startapp=s1vK")
+        let oldProfile = try JSONDecoder().decode(StudioProfile.self, from: Data(#"{"name":"Анна"}"#.utf8))
+        precondition(oldProfile.membership == nil && StudioMembership(user: [:]) == nil)
         let legacy = try JSONDecoder().decode(StudioCredential.self, from:
             Data(#"{"token":"old","signedIn":true,"accountID":"123"}"#.utf8))
         precondition(legacy.profile == nil && legacy.signedIn)
@@ -171,11 +185,11 @@ struct StudioSessionChecks {
         let description = try await session.episodeDescription(matches[0].id)
         precondition(description == "<p>Complete notes</p>")
         try await session.setPlayed(false, id: "a")
-        let cleared = try await session.playedIDs()
-        precondition(cleared.isEmpty)
+        let cleared = try await session.memberState()
+        precondition(cleared.played.isEmpty && cleared.membership == dated)
         try await session.setPlayed(true, id: "a")
-        let restored = try await session.playedIDs()
-        precondition(restored == ["a"])
+        let restored = try await session.memberState()
+        precondition(restored.played == ["a"])
         do {
             _ = try await session.catalog(using: StudioCredential(token: "expired-fixture", signedIn: true))
             preconditionFailure("Rejected member session silently became a guest")

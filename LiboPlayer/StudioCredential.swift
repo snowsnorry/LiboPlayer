@@ -1,11 +1,53 @@
 import Foundation
 import Security
 
+enum StudioMembership: Codable, Equatable {
+    case inactive
+    case active(until: Date?, custom: Bool)
+    case permanent
+
+    init?(user: [String: Any]) {
+        guard let paid = user["paid"], !(paid is NSNull) else { return nil }
+        if !StudioPayload.flag(paid) { self = .inactive }
+        else if StudioPayload.flag(user["forcePaid"]) { self = .permanent }
+        else { self = .active(until: Self.endDate(user["paidTill"]), custom: StudioPayload.flag(user["customPaid"])) }
+    }
+
+    var telegramURL: URL? {
+        switch self {
+        case .inactive: URL(string: "https://telegram.me/tribute/app?startapp=s1vK")
+        case .active(_, false): URL(string: "https://telegram.me/tribute/app?startapp=lL2ZvbGxvd2VyL3N1YnNjcmlwdGlvbnM=")
+        default: nil
+        }
+    }
+
+    private static func endDate(_ value: Any?) -> Date? {
+        if let timestamp = value as? [String: Any], let seconds = timestamp["_seconds"] as? NSNumber {
+            return Date(timeIntervalSince1970: seconds.doubleValue)
+        }
+        if let milliseconds = value as? NSNumber {
+            return Date(timeIntervalSince1970: milliseconds.doubleValue / 1000)
+        }
+        guard let string = value as? String else { return nil }
+        return (try? Date(string, strategy: .iso8601)) ??
+            (try? Date(string, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
+            (try? Date(string, strategy: Date.ISO8601FormatStyle().year().month().day()))
+    }
+}
+
 struct StudioProfile: Codable, Equatable {
     let name: String?
     let username: String?
+    let membership: StudioMembership?
+
+    var initials: String? {
+        guard let words = name?.split(whereSeparator: { $0.isWhitespace }), let first = words.first?.first else { return nil }
+        let last = words.count > 1 ? words.last?.first : nil
+        return [first, last].compactMap { $0 }.map { String($0).uppercased() }.joined()
+    }
 
     init(user: [String: Any]) {
+        membership = StudioMembership(user: user)
         let parts = ["first_name", "last_name"].compactMap { user[$0] as? String }
         let fullName = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: " ")

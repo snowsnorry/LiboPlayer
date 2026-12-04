@@ -36,7 +36,7 @@ Use Xcode on macOS with the iOS 26.1 SDK or later and a device or simulator runn
 
 Select the **LiboWatch** scheme in the same Xcode project and run it on Apple Watch (watchOS 10 or later). For physical devices, enable Developer Mode on both devices and select the same development team for both targets. If you change the iPhone bundle ID, update the watch bundle ID and the companion ID in the watch target’s build settings to match.
 
-Open **Account & Sync** on the watch to see iCloud status, request a sync or sign out. The watch contacts iCloud and Studio directly over Wi-Fi or cellular. An initial Telegram sign-in or an expired credential can be confirmed on either iPhone or iPad. Guests can browse directly on the watch.
+Open **Account** on the watch to see your profile, subscription and iCloud sync status, or to sign out. The watch contacts iCloud and Studio directly over Wi-Fi or cellular. An initial Telegram sign-in or an expired credential can be confirmed on either iPhone or iPad. Guests can browse directly on the watch.
 
 Tap an episode to play and swipe left for **More**. **Save** syncs a bookmark. **Download** keeps audio on the device where you selected it. **Library → Downloaded → On Watch** identifies episodes ready to play without a network. The watch persists its download queue and can retry unfinished requests when the app runs again.
 

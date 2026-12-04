@@ -111,7 +111,7 @@ struct WatchEpisodeActions: View {
                 Button("Download", systemImage: "arrow.down.circle") { downloads.enqueue(episode); dismiss() }.disabled(episode.locked || library.unavailableIDs.contains(episode.id))
             }
             NavigationLink { WatchEpisodeDetails(episode: episode) } label: { Label("Episode Details", systemImage: "info.circle") }
-            if episode.locked { NavigationLink { WatchAccount() } label: { Label("Account & Sync", systemImage: "lock.fill") } }
+            if episode.locked { NavigationLink { WatchAccount() } label: { Label("Account", systemImage: "lock.fill") } }
         }
         .navigationTitle("Episode actions")
         .confirmationDialog("Remove the audio file from this Apple Watch?", isPresented: $confirmRemoval, titleVisibility: .visible) {
