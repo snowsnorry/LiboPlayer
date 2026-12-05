@@ -357,6 +357,16 @@
         }
       }
     },
+    "Close search" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрыть поиск"
+          }
+        }
+      }
+    },
     "Coming Up" : {
       "localizations" : {
         "ru" : {

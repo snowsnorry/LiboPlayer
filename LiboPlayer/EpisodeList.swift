@@ -5,6 +5,7 @@ struct EpisodeList: View {
     let episodes: [Episode]
     let source: QueueSource
     @Binding var query: EpisodeQuery
+    @Binding var search: CatalogSearchSession
     let openShow: ((Show) -> Void)?
     var show: Show? = nil
     let openDetails: (Episode, EpisodeListContext) -> Void
@@ -21,6 +22,7 @@ struct EpisodeList: View {
         List {
             if let show {
                 ShowHeader(show: show)
+                    .id(CatalogScrollAnchor.top)
                     .listRowSeparator(.hidden)
                 if seasonNumbers.count > 1 {
                     seasonMenu
@@ -47,13 +49,9 @@ struct EpisodeList: View {
         .onChange(of: hasOther, initial: true) {
             if !hasOther && query.season == .other { query.season = nil }
         }
-        .toolbar {
-            if show == nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    EpisodeFilterMenu(filter: $query.filter)
-                }
-            }
-        }
+        .modifier(CatalogSearchPanel(text: $query.title, query: query, prompt: "Search episode titles",
+                                     firstEpisodeID: results.first?.id, startsWithEpisodes: show == nil,
+                                     search: $search))
     }
 
     private var seasonNumbers: [Int] {
@@ -140,6 +138,19 @@ private struct ShowHeader: View {
             }
             .presentationDetents([.medium, .large])
         }
+    }
+}
+
+struct EpisodeSearchActions: View {
+    @Binding var search: CatalogSearchSession
+    @Binding var filter: EpisodeQuery.Filter
+    var canSearch = true
+
+    var body: some View {
+        if canSearch && !search.isPresented {
+            CatalogSearchButton(prompt: "Search episode titles") { search.open() }
+        }
+        EpisodeFilterMenu(filter: $filter)
     }
 }
 

@@ -125,7 +125,7 @@ final class LibrarySearchEdge {
     }
 }
 
-struct LibrarySearchSlot: UIViewRepresentable {
+private struct LibrarySearchSlot: UIViewRepresentable {
     let edge: LibrarySearchEdge
 
     final class Marker: UIView {
@@ -180,9 +180,12 @@ struct LibraryHome<ProfileButton: View>: View {
     @Environment(PodcastPlayer.self) private var player
     @Binding var query: EpisodeQuery
     @State private var searchEdge = LibrarySearchEdge()
-    @State private var searchBarHeight: CGFloat = 0
+    @State private var searchBarHeight: CGFloat = 52
+    @State private var search = CatalogSearchSession()
+    @State private var linksHeight: CGFloat = 0
     @State private var titleBottom: CGFloat?
     @State private var titlesMeet = false
+    @State private var padHeadingPinned = false
 
     let archiveError: String?
     let retryArchive: () -> Void
@@ -198,28 +201,143 @@ struct LibraryHome<ProfileButton: View>: View {
             && archiveError == nil && library.archiveReady && !library.feed.isEmpty
     }
 
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var controlsTrailingInset: CGFloat { isPad ? 10 : 16 }
+    private var compact: Bool { hasEpisodes && titlesMeet }
+
+    private var headerPinned: Bool { isPad ? padHeadingPinned : compact }
+
     var body: some View {
-        Group {
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                PadLibraryFeed(episodes: hasEpisodes ? library.feed : [], query: $query,
-                               openSection: openSection, openShow: openShow, openDetails: openDetails) {
-                    feedStatus
+        let displayedQuery = query
+        let results = displayedQuery.results(in: library.feed, isFinished: player.isFinished)
+        ScrollViewReader { proxy in
+            let list = feedList(results)
+                .listStyle(.plain)
+                .listSectionSpacing(0)
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await library.refresh() }
+                // Keep a single editing control above the recycled section header.
+                .overlayPreferenceValue(SearchBarBounds.self) { anchor in
+                    if let anchor {
+                        GeometryReader { geometry in
+                            let bounds = geometry[anchor]
+                            searchField
+                                .frame(width: bounds.width)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
+                                .offset(x: bounds.minX, y: bounds.minY)
+                        }
+                    }
                 }
-                .navigationTitle(Text(verbatim: ""))
-                .navigationBarTitleDisplayMode(.inline)
-                .floatingNavigationBar()
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
+                .onChange(of: displayedQuery, initial: true) { previous, current in
+                    search.update(text: current.title, changed: previous != current)
+                    if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
+                        proxy.scrollTo(first.id, anchor: .top)
+                    }
+                }
+                .onChange(of: search.returnToTop && displayedQuery.title.isEmpty) { _, ready in
+                    if ready {
+                        proxy.scrollTo(LibrarySection.following, anchor: .top)
+                        search.returnToTop = false
+                    }
+                }
+
+            if isPad {
+                let padList = list.navigationTitle(Text(verbatim: ""))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .floatingNavigationBar()
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
+                if #available(iOS 18, *) {
+                    padList.onScrollGeometryChange(for: Bool.self) { scroll in
+                        linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
+                    } action: { _, pinned in padHeadingPinned = pinned }
+                } else {
+                    padList
+                }
             } else {
-                phoneHome
+                list.backgroundPreferenceValue(InlineHeading.self) { location in
+                    GeometryReader { geometry in
+                        let pinned = location.hasPassed(titleBottom, in: geometry)
+                        Color.clear.onChange(of: pinned, initial: true) { _, pinned in titlesMeet = pinned }
+                    }
+                }
+                    .screenTitle(compact ? Text("Latest Episodes") : Text("Library")) { titleBottom = $0 }
+                    .toolbar {
+                        if compact {
+                            ToolbarItemGroup(placement: .topBarTrailing) { searchActions }
+                        } else {
+                            ToolbarItem(placement: .topBarTrailing) { profileButton }
+                        }
+                    }
             }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await library.refresh() }
     }
 
-    private var phoneHome: some View {
-        let compact = hasEpisodes && titlesMeet
-        return List {
+    private func feedList(_ results: [Episode]) -> some View {
+        List {
+            introduction
+            if !isPad {
+                sectionHeading
+                    .opacity(compact ? 0 : 1)
+                    .allowsHitTesting(!compact)
+                    .accessibilityHidden(compact)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: controlsTrailingInset))
+                    .listRowSeparator(.hidden)
+            }
+
+            Section {
+                if hasEpisodes {
+                    if results.isEmpty {
+                        ContentUnavailableView("No Matching Episodes", systemImage: "magnifyingglass",
+                                               description: Text("Try another title or listening status."))
+                            .listRowSeparator(.hidden)
+                    }
+                    ForEach(results) { episode in
+                        EpisodeListRow(episode: episode, source: .latestEpisodes, rows: results, openShow: openShow) {
+                            openDetails(episode, .catalog(query))
+                        }
+                    }
+                } else {
+                    feedStatus.frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                }
+            } header: {
+                if isPad || (hasEpisodes && search.isPresented) {
+                    VStack(spacing: 0) {
+                        if isPad {
+                            sectionHeading
+                                .textCase(nil)
+                                .padding(.leading, 24)
+                                .padding(.trailing, controlsTrailingInset)
+                        }
+                        if hasEpisodes && search.isPresented {
+                            Color.clear
+                                .frame(height: searchBarHeight)
+                                .background { LibrarySearchSlot(edge: searchEdge) }
+                                .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
+                                .padding(.leading, 8)
+                                .padding(.trailing, controlsTrailingInset)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                }
+            }
+        }
+    }
+
+    private var searchField: some View {
+        CatalogSearchField(text: $query.title, prompt: "Search episode titles", edge: searchEdge, pinned: headerPinned) {
+            search.close(text: &query.title)
+        }
+    }
+
+    @ViewBuilder private var introduction: some View {
+        if isPad {
+            PadLibraryLinks(openSection: openSection)
+                .padding(.top, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linksHeight = $0 }
+                .id(LibrarySection.following)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+        } else {
             ForEach(LibrarySection.allCases, id: \.self) { section in
                 NavigationLink(value: LibraryRoute.section(section)) {
                     Label {
@@ -229,73 +347,30 @@ struct LibraryHome<ProfileButton: View>: View {
                     }
                     .frame(minHeight: 44)
                 }
-            }
-
-            Text("Latest Episodes")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-                .onGeometryChange(for: Bool.self) { geometry in
-                    guard let titleBottom else { return false }
-                    return geometry.frame(in: .global).minY <= titleBottom
-                } action: { titlesMeet = $0 }
-                .opacity(compact ? 0 : 1)
-                .accessibilityHidden(compact)
-                .frame(minHeight: 44)
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                .listRowSeparator(.hidden)
-
-            Section {
-                if hasEpisodes {
-                    episodeResults
-                } else {
-                    feedStatus
-                        .frame(maxWidth: .infinity)
-                        .listRowSeparator(.hidden)
-                }
-            } header: {
-                if hasEpisodes {
-                    Color.clear
-                        .frame(height: searchBarHeight)
-                        .background { LibrarySearchSlot(edge: searchEdge) }
-                        .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
-                }
+                .preference(key: InlineHeading.self, value: .links)
             }
         }
-        .listStyle(.plain)
-        .listSectionSpacing(0)
-        // Keep the editing control outside recycled list cells so filtering retains keyboard focus.
-        .overlayPreferenceValue(SearchBarBounds.self) { anchor in
-            if let anchor {
-                GeometryReader { geometry in
-                    let bounds = geometry[anchor]
-                    HStack(spacing: 4) {
-                        EpisodeSearchBar(text: $query.title, edge: searchEdge, pinned: compact)
-                        EpisodeFilterMenu(filter: $query.filter)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: bounds.width)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
-                    .offset(x: bounds.minX, y: bounds.minY)
-                }
-            }
-        }
-        .screenTitle(compact ? Text("Latest Episodes") : Text("Library")) { titleBottom = $0 }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
     }
 
-    @ViewBuilder private var episodeResults: some View {
-        let results = query.results(in: library.feed, isFinished: player.isFinished)
-        if results.isEmpty {
-            ContentUnavailableView("No Matching Episodes", systemImage: "magnifyingglass",
-                                   description: Text("Try another title or listening status."))
-                .listRowSeparator(.hidden)
+    private var sectionHeading: some View {
+        HStack(spacing: 0) {
+            Text("Latest Episodes")
+                .font(isPad ? .title2.bold() : .headline)
+                .foregroundStyle(isPad ? .primary : .secondary)
+                .accessibilityAddTraits(.isHeader)
+                .anchorPreference(key: InlineHeading.self, value: .bounds) { .heading($0) }
+            Spacer(minLength: 4)
+            if hasEpisodes { searchActions }
         }
-        ForEach(results) { episode in
-            EpisodeListRow(episode: episode, source: .latestEpisodes, rows: results, openShow: openShow) {
-                openDetails(episode, .catalog(query))
-            }
+        .frame(minHeight: 44)
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var searchActions: some View {
+        if !search.isPresented {
+            CatalogSearchButton(prompt: "Search episode titles") { search.open() }
         }
+        EpisodeFilterMenu(filter: $query.filter)
     }
 
     @ViewBuilder private var feedStatus: some View {
@@ -324,54 +399,37 @@ struct LibraryHome<ProfileButton: View>: View {
     }
 }
 
+// A fast scroll can recycle the inline heading before it reports crossing the toolbar.
+private enum InlineHeading: PreferenceKey {
+    case links, heading(Anchor<CGRect>), episodes
+
+    static var defaultValue: Self { .episodes }
+
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        switch nextValue() {
+        case .heading(let anchor): value = .heading(anchor)
+        case .links:
+            if case .episodes = value { value = .links }
+        case .episodes: break
+        }
+    }
+
+    func hasPassed(_ titleBottom: CGFloat?, in geometry: GeometryProxy) -> Bool {
+        guard let titleBottom else { return false }
+        switch self {
+        case .links: return false
+        case .episodes: return true
+        case .heading(let anchor):
+            return geometry[anchor].minY + geometry.frame(in: .global).minY <= titleBottom
+        }
+    }
+}
+
 private struct SearchBarBounds: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
 
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
         value = nextValue() ?? value
-    }
-}
-
-struct EpisodeSearchBar: UIViewRepresentable {
-    @Binding var text: String
-    var editingChanged: ((Bool) -> Void)?
-    var edge: LibrarySearchEdge?
-    var pinned = false
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    func makeUIView(context: Context) -> UISearchBar {
-        let bar = UISearchBar()
-        bar.searchBarStyle = .minimal
-        bar.enablesReturnKeyAutomatically = false
-        bar.delegate = context.coordinator
-        return bar
-    }
-
-    func updateUIView(_ bar: UISearchBar, context: Context) {
-        edge?.attach(bar, pinned: pinned)
-        context.coordinator.text = $text
-        context.coordinator.editingChanged = editingChanged
-        bar.placeholder = AppLocalization.string("Search episode titles")
-        if bar.text != text { bar.text = text }
-    }
-
-    final class Coordinator: NSObject, UISearchBarDelegate {
-        var text: Binding<String>
-        var editingChanged: ((Bool) -> Void)?
-
-        init(text: Binding<String>) { self.text = text }
-
-        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { editingChanged?(true) }
-        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) { editingChanged?(false) }
-
-        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
-            text.wrappedValue = searchText
-        }
-
-        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
-            searchBar.resignFirstResponder()
-        }
     }
 }
 
@@ -447,6 +505,7 @@ struct ShowFollowButton: View {
 
 struct CollectionEpisodes: View {
     @Environment(PodcastLibrary.self) private var library
+    @State private var search = CatalogSearchSession()
     @Binding var query: EpisodeQuery
     let section: LibrarySection
     let openDetails: (Episode, EpisodeListContext) -> Void
@@ -460,10 +519,14 @@ struct CollectionEpisodes: View {
                 if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
                 else { ContentUnavailableView("No Downloaded Episodes", systemImage: "arrow.down.circle") }
             } else {
-                EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, openShow: openShow, openDetails: openDetails)
+                EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: $search, openShow: openShow, openDetails: openDetails)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            EpisodeSearchActions(search: $search, filter: $query.filter)
+                        }
+                    }
             }
         }
         .task(id: library.ready) { if saved { await library.checkSavedAvailability() } }
-        .searchable(text: $query.title, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episode titles")
     }
 }

@@ -225,9 +225,7 @@ struct LibraryScreen: View {
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .homeSection(.allShows):
-                        allShowsGrid
-                            .searchable(text: $showSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search show titles")
-                            .screenTitle(Text("All Shows"), besideBackButtonOnPad: true)
+                        AllShowsScreen(query: $showSearch, signIn: { login = true }) { path.append(.show($0)) }
                     case .homeSection(let section):
                         HomePage(section: section, signIn: { login = true }, navigate: { path.append($0) })
                     case .show(let show):
@@ -303,19 +301,6 @@ struct LibraryScreen: View {
     @ViewBuilder private var catalogLoading: some View {
         if library.busy { ProgressView("Loading shows…") }
         else { Button("Load Shows") { Task { await library.refresh() } } }
-    }
-
-    private var allShowsGrid: some View {
-        let term = showSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shows = term.isEmpty ? library.shows : library.shows.filter { $0.name.localizedStandardContains(term) }
-        return ScrollView {
-            ShowGrid(shows: shows, signIn: { login = true }) { path.append(.show($0)) }
-                .padding(.bottom, 24)
-        }
-        .overlay {
-            if !term.isEmpty && shows.isEmpty { ContentUnavailableView.search(text: term) }
-        }
-        .refreshable { await library.refresh() }
     }
 
     @ViewBuilder private var followedShowsGrid: some View {
@@ -450,18 +435,50 @@ struct LibraryScreen: View {
     private struct ArchiveKey: Equatable { let session: ObjectIdentifier; let shows: [String]; let retry: Int }
 }
 
+private struct AllShowsScreen: View {
+    @Environment(PodcastLibrary.self) private var library
+    @Binding var query: String
+    let signIn: () -> Void
+    let openShow: (Show) -> Void
+    @State private var search = CatalogSearchSession()
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shows = term.isEmpty ? library.shows : library.shows.filter { $0.name.localizedStandardContains(term) }
+        return ScrollView {
+            ShowGrid(shows: shows, signIn: signIn, openShow: openShow)
+                .padding(.bottom, 24)
+                .id(CatalogScrollAnchor.top)
+        }
+        .overlay {
+            if !term.isEmpty && shows.isEmpty { ContentUnavailableView.search(text: term) }
+        }
+        .refreshable { await library.refresh() }
+        .modifier(CatalogSearchPanel(text: $query, query: query, prompt: "Search show titles", search: $search))
+        .toolbar {
+            if !search.isPresented {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CatalogSearchButton(prompt: "Search show titles") { search.open() }
+                }
+            }
+        }
+        .screenTitle(Text("All Shows"), besideBackButtonOnPad: true)
+    }
+}
+
 private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Binding var episodeQuery: EpisodeQuery
     let show: Show
     let signIn: () -> Void
     let openDetails: (Episode, EpisodeListContext) -> Void
+    @State private var search = CatalogSearchSession()
     @State private var loadError: String?
     @State private var retry = 0
     var body: some View {
         ZStack {
             if let rows = library.episodes[show.id] {
-                EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, openShow: nil, show: show, openDetails: openDetails)
+                EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, search: $search, openShow: nil, show: show, openDetails: openDetails)
             } else if let loadError {
                 ContentUnavailableView { Label("Couldn’t Load Episodes", systemImage: "exclamationmark.circle") }
                     description: { Text(loadError) }
@@ -469,15 +486,13 @@ private struct ShowScreen: View {
             }
             else { ProgressView("Loading episodes…") }
         }
-        .searchable(text: $episodeQuery.title, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search episode titles")
         .navigationBarTitleDisplayMode(.inline)
         .floatingNavigationBar()
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show, signIn: signIn)
                     .labelStyle(.iconOnly)
-                EpisodeFilterMenu(filter: $episodeQuery.filter)
+                EpisodeSearchActions(search: $search, filter: $episodeQuery.filter, canSearch: library.episodes[show.id] != nil)
                 Menu {
                     ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
                         Label("Share", systemImage: "square.and.arrow.up")
