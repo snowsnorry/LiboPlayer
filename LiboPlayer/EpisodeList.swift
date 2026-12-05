@@ -129,7 +129,7 @@ private struct ShowHeader: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
-                .screenTitle(Text(verbatim: show.name))
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Close") { expanded = false }
@@ -359,14 +359,16 @@ struct EpisodeSaveButton: View {
     let episode: Episode
 
     var body: some View {
-        let saved = library.isSaved(episode.id)
-        let title: LocalizedStringKey = saved ? "Unsave" : "Save"
-        Button {
-            library.setSaved(!saved, for: episode)
-        } label: {
-            Label(title, systemImage: saved ? "bookmark.slash" : "bookmark")
+        if library.hasAccess(to: episode) {
+            let saved = library.isSaved(episode.id)
+            let title: LocalizedStringKey = saved ? "Unsave" : "Save"
+            Button {
+                library.setSaved(!saved, for: episode)
+            } label: {
+                Label(title, systemImage: saved ? "bookmark.slash" : "bookmark")
+            }
+            .tint(.yellow)
         }
-        .tint(.yellow)
     }
 }
 
@@ -376,16 +378,18 @@ struct EpisodeDownloadButton: View {
 
     var body: some View {
         let downloaded = library.collection.localURL(episode.id) != nil
-        let downloading = library.collection.downloadsInProgress[episode.id] != nil
-        Button {
-            Task { await library.toggleDownload(episode) }
-        } label: {
-            if downloaded { Label("Remove Download", systemImage: "trash") }
-            else if downloading { Label("Downloading…", systemImage: "ellipsis.circle") }
-            else { Label("Download", systemImage: "arrow.down.circle") }
+        if library.hasAccess(to: episode), downloaded || !library.unavailableIDs.contains(episode.id) {
+            let downloading = library.collection.downloadsInProgress[episode.id] != nil
+            Button {
+                Task { await library.toggleDownload(episode) }
+            } label: {
+                if downloaded { Label("Remove Download", systemImage: "trash") }
+                else if downloading { Label("Downloading…", systemImage: "ellipsis.circle") }
+                else { Label("Download", systemImage: "arrow.down.circle") }
+            }
+            .disabled(downloading)
+            .tint(downloaded ? .red : .blue)
         }
-        .disabled(downloading || (!downloaded && episode.locked))
-        .tint(downloaded ? .red : .blue)
     }
 }
 

@@ -280,6 +280,11 @@ final class PodcastLibrary {
         entries[name] = entry
     }
 
+    func hasAccess(to episode: Episode) -> Bool {
+        let current = session.isAvailable ? session.withCurrentAccess(episode) : episode
+        return !current.locked
+    }
+
     func setSaved(_ saved: Bool, for episode: Episode) {
         if account != nil {
             writeAction(LibraryAction(episode: episode.offlineMetadata, bookmark: saved, show: show(for: episode)))

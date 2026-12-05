@@ -340,10 +340,6 @@ final class PodcastPlayer {
         return candidates(after: episode, from: source, in: rows)
     }
 
-    private func currentlyLocked(_ episode: Episode) -> Bool {
-        library.session.isAvailable ? library.session.withCurrentAccess(episode).locked : episode.locked
-    }
-
     func migrateContinuationIfAvailable() {
         guard needsLegacyContinuation, let current else { return }
         switch source {
@@ -392,7 +388,7 @@ final class PodcastPlayer {
     }
 
     func play(_ episode: Episode, in section: PlaybackQueueSection) {
-        guard !currentlyLocked(episode) else { message = LibraryError.locked.errorDescription; return }
+        guard library.hasAccess(to: episode) else { message = LibraryError.locked.errorDescription; return }
         migrateContinuationIfAvailable()
         needsLegacyContinuation = false
         queue.consume(episode, from: section)
@@ -532,7 +528,7 @@ final class PodcastPlayer {
         #if os(iOS)
         migrateContinuationIfAvailable()
         while let next = queue.manual.first {
-            if currentlyLocked(next) {
+            if !library.hasAccess(to: next) {
                 queue.consume(next, from: .manual)
                 continue
             }
@@ -540,7 +536,7 @@ final class PodcastPlayer {
             return
         }
         while let next = queue.upcoming.first {
-            if !currentlyLocked(next) && !isFinished(next) {
+            if library.hasAccess(to: next) && !isFinished(next) {
                 play(next, in: .upcoming)
                 return
             }

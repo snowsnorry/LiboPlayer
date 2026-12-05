@@ -95,20 +95,22 @@ struct WatchEpisodeActions: View {
             Button(playedAction, systemImage: played ? "arrow.counterclockwise" : "checkmark.circle") {
                 Task { await player.mark(episode, played: !played); dismiss() }
             }
-            let saved = library.isSaved(episode.id)
-            let saveAction: LocalizedStringKey = saved ? "Unsave" : "Save"
-            Button(saveAction, systemImage: saved ? "bookmark.slash" : "bookmark") {
-                library.setSaved(!saved, for: episode); dismiss()
-            }
-            if library.collection.localURL(episode.id) != nil {
-                Button("Remove Download", systemImage: "trash", role: .destructive) { confirmRemoval = true }
-            } else if let request = downloads.requests.first(where: { $0.id == episode.id }) {
-                if !request.ready {
-                    Button("Retry Download", systemImage: "arrow.clockwise") { downloads.enqueue(episode); dismiss() }
+            if library.hasAccess(to: episode) {
+                let saved = library.isSaved(episode.id)
+                let saveAction: LocalizedStringKey = saved ? "Unsave" : "Save"
+                Button(saveAction, systemImage: saved ? "bookmark.slash" : "bookmark") {
+                    library.setSaved(!saved, for: episode); dismiss()
                 }
-                Button("Cancel Download", systemImage: "xmark.circle") { downloads.cancel(episode); dismiss() }
-            } else {
-                Button("Download", systemImage: "arrow.down.circle") { downloads.enqueue(episode); dismiss() }.disabled(episode.locked || library.unavailableIDs.contains(episode.id))
+                if library.collection.localURL(episode.id) != nil {
+                    Button("Remove Download", systemImage: "trash", role: .destructive) { confirmRemoval = true }
+                } else if let request = downloads.requests.first(where: { $0.id == episode.id }) {
+                    if !request.ready, !library.unavailableIDs.contains(episode.id) {
+                        Button("Retry Download", systemImage: "arrow.clockwise") { downloads.enqueue(episode); dismiss() }
+                    }
+                    Button("Cancel Download", systemImage: "xmark.circle") { downloads.cancel(episode); dismiss() }
+                } else if !library.unavailableIDs.contains(episode.id) {
+                    Button("Download", systemImage: "arrow.down.circle") { downloads.enqueue(episode); dismiss() }
+                }
             }
             NavigationLink { WatchEpisodeDetails(episode: episode) } label: { Label("Episode Details", systemImage: "info.circle") }
             if episode.locked { NavigationLink { WatchAccount() } label: { Label("Account", systemImage: "lock.fill") } }
