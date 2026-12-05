@@ -11,23 +11,30 @@ enum EntryPoint {
 }
 
 @MainActor
+final class PlaybackEnvironment {
+    static let shared = PlaybackEnvironment()
+    let library: PodcastLibrary
+    let player: PodcastPlayer
+    let cloud: CloudCoordinator
+
+    private init() {
+        let catalog = PodcastLibrary()
+        library = catalog
+        cloud = CloudCoordinator(library: catalog)
+        player = PodcastPlayer(library: catalog)
+    }
+}
+
+@MainActor
 struct LiboPlayerApp: App {
     @UIApplicationDelegateAdaptor(CloudNotifications.self) private var notifications
     @Environment(\.scenePhase) private var phase
-    @State private var library: PodcastLibrary
-    @State private var player: PodcastPlayer
-    @State private var cloud: CloudCoordinator
-    init() {
-        let catalog = PodcastLibrary()
-        _cloud = State(initialValue: CloudCoordinator(library: catalog))
-        _library = State(initialValue: catalog)
-        _player = State(initialValue: PodcastPlayer(library: catalog))
-    }
+    private let playback = PlaybackEnvironment.shared
     var body: some Scene {
         WindowGroup {
-            LibraryScreen().environment(library).environment(player).environment(cloud)
+            LibraryScreen().environment(playback.library).environment(playback.player).environment(playback.cloud)
                 .environment(\.locale, AppLocalization.locale)
-                .task(id: phase) { if phase == .active { await cloud.whileActive() } }
+                .task(id: phase) { if phase == .active { await playback.cloud.whileActive() } }
         }
     }
 }

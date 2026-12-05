@@ -4,6 +4,37 @@
     "" : {
 
     },
+    "Previous Page" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Предыдущая страница"
+          }
+        }
+      }
+    },
+    "Next Page" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующая страница"
+          }
+        }
+      }
+    },
+    "%lldm left" : {
+      "comment" : "Time remaining in a partially played CarPlay episode, rounded up to whole minutes.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Осталось %lld мин"
+          }
+        }
+      }
+    },
     "Active" : {
       "localizations" : {
         "ru" : {

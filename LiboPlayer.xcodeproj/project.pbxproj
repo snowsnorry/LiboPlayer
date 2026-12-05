@@ -7,14 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		2000000000000000000000D4 /* LiboPlayer/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */; };
 		200000000000000000000007 /* LiboWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* LiboWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2000000000000000000000C8 /* LiboPlayer/PodcastLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000064 /* LiboPlayer/PodcastLibrary.swift */; };
 		2000000000000000000000C9 /* LiboPlayer/EpisodeCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000065 /* LiboPlayer/EpisodeCollection.swift */; };
 		2000000000000000000000CA /* LiboPlayer/PodcastPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000066 /* LiboPlayer/PodcastPlayer.swift */; };
 		2000000000000000000000CB /* LiboPlayer/Episode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000067 /* LiboPlayer/Episode.swift */; };
 		2000000000000000000000CC /* LiboPlayer/StudioPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000068 /* LiboPlayer/StudioPayload.swift */; };
-		200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */; };
 		2000000000000000000000CD /* LiboPlayer/StudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000069 /* LiboPlayer/StudioSession.swift */; };
 		2000000000000000000000CE /* LiboPlayer/StudioCredential.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006A /* LiboPlayer/StudioCredential.swift */; };
 		2000000000000000000000CF /* LiboPlayer/EpisodeAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */; };
@@ -22,9 +20,11 @@
 		2000000000000000000000D1 /* LiboPlayer/Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006D /* LiboPlayer/Localizable.xcstrings */; };
 		2000000000000000000000D2 /* LiboPlayer/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006E /* LiboPlayer/Assets.xcassets */; };
 		2000000000000000000000D3 /* LiboPlayer/StudioDescription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006F /* LiboPlayer/StudioDescription.swift */; };
+		2000000000000000000000D4 /* LiboPlayer/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */; };
 		200000000000000000000E00 /* LiboPlayer/CloudProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */; };
 		200000000000000000000E01 /* LiboPlayer/CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F01 /* LiboPlayer/CloudStore.swift */; };
 		200000000000000000000E02 /* LiboPlayer/CloudCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */; };
+		200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -52,7 +52,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LiboPlayer/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		100000000000000000000006 /* LiboPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = LiboPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000002 /* LiboWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = LiboWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000064 /* LiboPlayer/PodcastLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/PodcastLibrary.swift; sourceTree = SOURCE_ROOT; };
@@ -60,7 +59,6 @@
 		200000000000000000000066 /* LiboPlayer/PodcastPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/PodcastPlayer.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000067 /* LiboPlayer/Episode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/Episode.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000068 /* LiboPlayer/StudioPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioPayload.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/AppLocalization.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000069 /* LiboPlayer/StudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioSession.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006A /* LiboPlayer/StudioCredential.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioCredential.swift; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006B /* LiboPlayer/EpisodeAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/EpisodeAudio.swift; sourceTree = SOURCE_ROOT; };
@@ -68,9 +66,11 @@
 		20000000000000000000006D /* LiboPlayer/Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = LiboPlayer/Localizable.xcstrings; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006E /* LiboPlayer/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = LiboPlayer/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		20000000000000000000006F /* LiboPlayer/StudioDescription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/StudioDescription.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000070 /* LiboPlayer/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = LiboPlayer/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		200000000000000000000F00 /* LiboPlayer/CloudProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudProbe.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000F01 /* LiboPlayer/CloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudStore.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudCoordinator.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/AppLocalization.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -364,7 +364,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_ENTITLEMENTS = LiboCloud.entitlements;
+				CODE_SIGN_ENTITLEMENTS = LiboPlayer.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 2;
@@ -373,7 +373,6 @@
 				INFOPLIST_FILE = PlayerInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Libo Player";
 				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.olegphilippov.liboplayer.ios;
@@ -387,7 +386,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_ENTITLEMENTS = LiboCloud.entitlements;
+				CODE_SIGN_ENTITLEMENTS = LiboPlayer.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 2;
@@ -396,7 +395,6 @@
 				INFOPLIST_FILE = PlayerInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Libo Player";
 				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.olegphilippov.liboplayer.ios;

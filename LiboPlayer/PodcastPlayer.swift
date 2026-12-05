@@ -29,6 +29,9 @@ final class PodcastPlayer {
     private let library: PodcastLibrary
     @ObservationIgnored private let engine = AVPlayer()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    #if os(iOS)
+    @ObservationIgnored private var artworkStream: MP3ArtworkStream?
+    #endif
     @ObservationIgnored private var audioSessionTask: Task<Void, Error>?
     @ObservationIgnored private var listeningSync: Task<Void, Never>?
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
@@ -36,6 +39,8 @@ final class PodcastPlayer {
     @ObservationIgnored private var tick: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var failureObserver: NSKeyValueObservation?
+    @ObservationIgnored private var transportObserver: NSKeyValueObservation?
+    @ObservationIgnored private var playbackRequested = false
     @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
     @ObservationIgnored private var lastSave: Double = 0
     private var publishingProgress = false
@@ -65,6 +70,9 @@ final class PodcastPlayer {
         owner = library.storageOwner.map { "account." + $0 } ?? "guest"
         restoreHistory()
         restoreSession()
+        transportObserver = engine.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.updateTransport() }
+        }
         tick = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) {
             [weak self] _ in MainActor.assumeIsolated { self?.updateClock() }
         }
@@ -416,7 +424,7 @@ final class PodcastPlayer {
         start(episode, from: source)
     }
 
-    private func start(_ episode: Episode, from queue: QueueSource, at offset: Double? = nil) {
+    private func start(_ episode: Episode, from queue: QueueSource, at offset: Double? = nil, useOriginalStream: Bool = false) {
         if playing { save(publish: true) }
         let replay = isFinished(episode)
         clearItem()
@@ -430,6 +438,7 @@ final class PodcastPlayer {
         saveSession()
         lastSave = history.hasStarted(episode) ? position : 0
         loading = true
+        publishNowPlaying()
         loadTask = Task {
             do {
                 let url: URL
@@ -437,17 +446,27 @@ final class PodcastPlayer {
                 else if let streamURL = episode.streamURL { url = streamURL }
                 else { url = try await library.sessionForRequest().stream(for: episode) }
                 try Task.checkCancellation()
-                try await setAudioSession(active: true).value
-                try Task.checkCancellation()
+                let activation = setAudioSession(active: true)
+                #if os(iOS)
+                let stream = useOriginalStream ? nil : await MP3ArtworkStream.prepare(url)
+                if Task.isCancelled {
+                    stream?.invalidate()
+                    return
+                }
+                artworkStream = stream
+                let item = stream?.makeItem() ?? AVPlayerItem(url: url)
+                #else
                 let item = AVPlayerItem(url: url)
+                #endif
                 engine.replaceCurrentItem(with: item)
                 observe(item)
                 if position > 0 {
-                    _ = await item.seek(to: CMTime(seconds: position, preferredTimescale: 600),
-                                        toleranceBefore: .zero, toleranceAfter: .zero)
+                    let finished = await item.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                                                   toleranceBefore: .zero, toleranceAfter: .zero)
+                    guard finished else { throw LibraryError.noAudio }
                 }
+                try await activation.value
                 try Task.checkCancellation()
-                loading = false
                 if replay {
                     history.markUnplayed(episode.id)
                     persist()
@@ -458,11 +477,25 @@ final class PodcastPlayer {
                 loadArtwork(for: episode)
             } catch {
                 guard !Task.isCancelled else { return }
-                loading = false
+                #if os(iOS)
+                if retryOriginalStream() { return }
+                #endif
+                clearItem()
+                publishNowPlaying()
                 message = AppLocalization.string("Couldn’t start this episode. Try again.")
             }
         }
     }
+
+    #if os(iOS)
+    // A CDN can stop honoring Range or change the file after the initial probe.
+    // Retry once through the standard player, retaining the current queue and position.
+    private func retryOriginalStream() -> Bool {
+        guard artworkStream != nil, let current, loading || playbackRequested else { return false }
+        start(current, from: source, at: pendingSeekPosition ?? position, useOriginalStream: true)
+        return true
+    }
+    #endif
 
     private func observe(_ item: AVPlayerItem) {
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
@@ -476,7 +509,11 @@ final class PodcastPlayer {
             guard item.status == .failed else { return }
             Task { @MainActor in
                 guard let self, self.engine.currentItem === item else { return }
+                #if os(iOS)
+                if self.retryOriginalStream() { return }
+                #endif
                 self.clearItem()
+                self.publishNowPlaying()
                 self.message = AppLocalization.string("Couldn’t play the audio. Check your connection and try again.")
             }
         }
@@ -547,6 +584,7 @@ final class PodcastPlayer {
     }
 
     private func clearItem() {
+        playbackRequested = false
         pendingSeekPosition = nil
         artworkTask?.cancel()
         artworkTask = nil
@@ -557,16 +595,20 @@ final class PodcastPlayer {
         failureObserver = nil
         engine.pause()
         engine.replaceCurrentItem(with: nil)
+        #if os(iOS)
+        artworkStream?.invalidate()
+        artworkStream = nil
+        #endif
         playing = false
         loading = false
     }
 
     func toggle() {
-        if playing { pause() } else { resume() }
+        if playing || loading { pause() } else { resume() }
     }
 
     private func resume() {
-        guard let current, !loading else { return }
+        guard let current, !loading, !playing else { return }
         guard engine.currentItem != nil else {
             #if os(watchOS)
             start(current, from: source)
@@ -582,7 +624,6 @@ final class PodcastPlayer {
                 try Task.checkCancellation()
                 try await setAudioSession(active: true).value
                 try Task.checkCancellation()
-                loading = false
                 playCurrentItem()
             } catch {
                 guard !Task.isCancelled else { return }
@@ -632,15 +673,32 @@ final class PodcastPlayer {
     }
 
     private func playCurrentItem() {
-        engine.playImmediately(atRate: speed)
-        playing = true
+        playbackRequested = true
+        engine.defaultRate = speed
+        engine.play()
+        updateTransport()
+    }
+
+    private func updateTransport() {
+        // A callback for a replaced item can arrive during the next item's initial seek.
+        guard playbackRequested else { return }
+        let status = engine.timeControlStatus
+        // A resume can briefly report paused while the requested rate is already positive.
+        playing = status == .playing
+        loading = status == .waitingToPlayAtSpecifiedRate || (status == .paused && engine.rate > 0)
+        if pendingSeekPosition == nil {
+            let seconds = engine.currentTime().seconds
+            if seconds.isFinite { position = seconds }
+        }
         publishNowPlaying()
     }
 
     private func pause() {
         let wasPlaying = playing
-        if loading { clearItem() }
+        if loading && !playbackRequested { clearItem() }
+        playbackRequested = false
         engine.pause()
+        loading = false
         playing = false
         save(publish: wasPlaying)
         publishNowPlaying()
@@ -670,7 +728,10 @@ final class PodcastPlayer {
     func setSpeed(_ value: Float) {
         speed = value
         saveSession()
-        if playing { engine.rate = value }
+        if playbackRequested && (playing || loading) {
+            engine.defaultRate = value
+            engine.play()
+        }
         publishNowPlaying()
     }
 
@@ -713,12 +774,14 @@ final class PodcastPlayer {
 
     private func publishNowPlaying() {
         guard let current else { return }
+        let advancing = playing && engine.timeControlStatus == .playing
+        let elapsed = advancing ? engine.currentTime().seconds : position
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: current.name,
             MPMediaItemPropertyArtist: library.show(for: current)?.name ?? "",
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? speed : 0
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: pendingSeekPosition ?? (elapsed.isFinite ? elapsed : position),
+            MPNowPlayingInfoPropertyPlaybackRate: advancing ? engine.rate : 0
         ]
         info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
