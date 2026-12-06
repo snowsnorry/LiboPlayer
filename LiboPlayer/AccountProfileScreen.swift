@@ -1,5 +1,20 @@
 import SwiftUI
 
+struct PanelCloseButton: View {
+    let close: () -> Void
+
+    var body: some View {
+        Button(action: close) {
+            Image(systemName: "xmark").font(.subheadline.bold())
+                .frame(width: 30, height: 30).background(.quaternary, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("Close")
+    }
+}
+
 struct AccountPanelHeader: View {
     let title: LocalizedStringKey
     var closeDisabled = false
@@ -10,15 +25,8 @@ struct AccountPanelHeader: View {
             Text(title).font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button(action: close) {
-                Image(systemName: "xmark").font(.subheadline.bold())
-                    .frame(width: 30, height: 30).background(.quaternary, in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Close")
-            .disabled(closeDisabled)
+            PanelCloseButton(close: close)
+                .disabled(closeDisabled)
         }
     }
 }
@@ -144,12 +152,15 @@ struct AccountProfileScreen: View {
                         Button("Add Guest Library") { Task { await library.importGuestLibrary() } }
                             .disabled(library.importingGuest)
                     }
-                    Button { confirmingSignOut = true } label: {
+                    Button(role: .destructive) { confirmingSignOut = true } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(.red)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)

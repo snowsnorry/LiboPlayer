@@ -123,20 +123,19 @@ private struct ShowHeader: View {
             fullSummary = full ?? short
         }
         .sheet(isPresented: $expanded) {
-            NavigationStack {
+            VStack(spacing: 0) {
+                PanelCloseButton { expanded = false }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 18)
                 ScrollView {
                     Text(fullSummary ?? "")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Close") { expanded = false }
-                    }
-                }
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 }
