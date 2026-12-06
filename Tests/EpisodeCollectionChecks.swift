@@ -57,6 +57,14 @@ struct EpisodeCollectionChecks {
         try guest.setSaved(false, episode: episode, show: show)
         precondition(EpisodeCollection(account: nil, root: root).saved.isEmpty)
         precondition(EpisodeCollection(account: "one", root: root).isSaved(episode.id))
+        let imported = EpisodeCollection(account: "import", root: root)
+        try audio.write(to: temp)
+        try guest.install(temp, episode: episode, show: show, extension: "mp3")
+        try imported.importDownloads(from: guest)
+        try imported.importDownloads(from: guest)
+        let reopened = EpisodeCollection(account: "import", root: root)
+        let importedBytes = try Data(contentsOf: reopened.localURL(episode.id)!)
+        precondition(importedBytes == audio && reopened.cachedShow(show.id) == show && guest.downloaded.isEmpty)
         // Paired devices exchange bookmark metadata only. Replaying a snapshot must not
         // undo an offline removal, copy an audio file, or cross the account boundary.
         let phone = EpisodeCollection(account: "one", root: root)

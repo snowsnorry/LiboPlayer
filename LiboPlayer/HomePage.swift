@@ -5,7 +5,6 @@ struct HomePage: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     let section: HomeSection?
-    let signIn: () -> Void
     let navigate: (LibraryRoute) -> Void
     @State private var seasonError: String?
     @State private var retry = 0
@@ -54,7 +53,7 @@ struct HomePage: View {
     @ViewBuilder private func detail(_ section: HomeSection) -> some View {
         switch section {
         case .top:
-            ScrollView { ShowGrid(shows: topShows, signIn: signIn) { navigate(.show($0)) } }
+            ScrollView { ShowGrid(shows: topShows) { navigate(.show($0)) } }
         case .investigations:
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), alignment: .top)], alignment: .leading, spacing: 16) {

@@ -80,6 +80,8 @@ struct LibraryScreen: View {
     @State private var searchPath = [LibraryRoute]()
     @State private var navigationOwner: String?
     @State private var restoredKey: String?
+    @State private var completedLoginSession: String?
+    @State private var guestOfferSession: String?
     @State private var login = false
     @State private var showingProfile = false
     @State private var signInAfterProfile = false
@@ -114,7 +116,7 @@ struct LibraryScreen: View {
             .onChange(of: lastScreen) { _, screen in
                 if restoredKey == screenKey { saveScreen(screen) }
             }
-            .onChange(of: phase) { _, phase in if phase != .active { player.save() } }
+            .onChange(of: phase) { _, phase in if phase != .active { player.save(publish: player.playing) } }
             .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) { PlayerSheet().presentationDragIndicator(.visible) }
             .sheet(isPresented: $showingProfile, onDismiss: {
                 if signInAfterProfile {
@@ -127,14 +129,40 @@ struct LibraryScreen: View {
                     showingProfile = false
                 }
             }
+            .alert("Add guest library to your account?", isPresented: guestOfferPresented, presenting: guestOfferSession) { session in
+                Button("Add to Account") {
+                    Task {
+                        guard library.currentCredential?.sessionID == session else { return }
+                        await library.importGuestLibrary()
+                    }
+                }
+                Button("Later", role: .cancel) {}
+            } message: { _ in
+                if let name = library.profile?.name { Text(verbatim: name) }
+                Text("Add saved episodes, followed shows, listening history and downloads.")
+            }
             .signInDialog(isPresented: $login, onDismiss: {
+                guestOfferSession = completedLoginSession
+                completedLoginSession = nil
                 if !library.ready { Task { await library.refresh() } }
-            }) { SignInPage() }
+            }) {
+                SignInPage { completedLoginSession = $0 }
+            }
             .alert("Libo/Libo", isPresented: Binding(get: { library.message != nil || player.message != nil },
                    set: { if !$0 { library.message = nil; player.message = nil } })) {
                 Button("Close", role: .cancel) {}
             } message: { Text(player.message ?? library.message ?? "") }
             .tint(.accentColor)
+    }
+
+    private var guestOfferPresented: Binding<Bool> {
+        Binding(get: {
+            guard let guestOfferSession, library.currentCredential?.sessionID == guestOfferSession else { return false }
+            return library.hasGuestData && !login && !showingProfile && !player.expanded
+                && library.message == nil && player.message == nil
+        }, set: { presented in
+            if !presented { guestOfferSession = nil }
+        })
     }
 
     @ViewBuilder private var tabsWithPlayer: some View {
@@ -225,11 +253,11 @@ struct LibraryScreen: View {
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .homeSection(.allShows):
-                        AllShowsScreen(query: $showSearch, signIn: { login = true }) { path.append(.show($0)) }
+                        AllShowsScreen(query: $showSearch) { path.append(.show($0)) }
                     case .homeSection(let section):
-                        HomePage(section: section, signIn: { login = true }, navigate: { path.append($0) })
+                        HomePage(section: section, navigate: { path.append($0) })
                     case .show(let show):
-                        ShowScreen(episodeQuery: episodeQuery(for: item, key: "show." + show.id), show: show, signIn: { login = true }) { episode, context in
+                        ShowScreen(episodeQuery: episodeQuery(for: item, key: "show." + show.id), show: show) { episode, context in
                             navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
                         }
                     case .episode(let episode, let source, let context):
@@ -260,14 +288,14 @@ struct LibraryScreen: View {
         case .home:
             Group {
                 if library.ready {
-                    HomePage(section: nil, signIn: { login = true }, navigate: { path.append($0) })
+                    HomePage(section: nil, navigate: { path.append($0) })
                 } else { catalogLoading }
             }
             .tabRootTitle(item.title)
             .toolbar { profileToolbarItem }
         case .library:
             LibraryHome(query: episodeQuery(for: item, key: "library"), archiveError: archiveError, retryArchive: { archiveRetry += 1 },
-                        signIn: { login = true }, browseShows: browseShows, profileButton: profileButton,
+                        browseShows: browseShows, profileButton: profileButton,
                         openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
                         openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
         case .search:
@@ -304,16 +332,13 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder private var followedShowsGrid: some View {
-        if !library.ready { catalogLoading }
-        else if library.account == nil {
-            ContentUnavailableView { Label("No Followed Shows", systemImage: "heart") }
-                actions: { Button("Sign in with Telegram") { login = true } }
-        } else if library.followedShows.isEmpty {
+        if !library.ready && library.followedShows.isEmpty { catalogLoading }
+        else if library.followedShows.isEmpty {
             ContentUnavailableView { Label("No Followed Shows", systemImage: "heart") }
                 actions: { Button("Browse Shows", action: browseShows) }
         } else {
             ScrollView {
-                ShowGrid(shows: library.followedShows.sorted(by: Show.alphabetical), signIn: { login = true }) { libraryPath.append(.show($0)) }
+                ShowGrid(shows: library.followedShows.sorted(by: Show.alphabetical)) { libraryPath.append(.show($0)) }
             }.refreshable { await library.refresh() }
         }
     }
@@ -438,7 +463,6 @@ struct LibraryScreen: View {
 private struct AllShowsScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Binding var query: String
-    let signIn: () -> Void
     let openShow: (Show) -> Void
     @State private var search = CatalogSearchSession()
 
@@ -446,7 +470,7 @@ private struct AllShowsScreen: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let shows = term.isEmpty ? library.shows : library.shows.filter { $0.name.localizedStandardContains(term) }
         return ScrollView {
-            ShowGrid(shows: shows, signIn: signIn, openShow: openShow)
+            ShowGrid(shows: shows, openShow: openShow)
                 .padding(.bottom, 24)
                 .id(CatalogScrollAnchor.top)
         }
@@ -470,7 +494,6 @@ private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Binding var episodeQuery: EpisodeQuery
     let show: Show
-    let signIn: () -> Void
     let openDetails: (Episode, EpisodeListContext) -> Void
     @State private var search = CatalogSearchSession()
     @State private var loadError: String?
@@ -490,7 +513,7 @@ private struct ShowScreen: View {
         .floatingNavigationBar()
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ShowFollowButton(show: show, signIn: signIn)
+                ShowFollowButton(show: show)
                     .labelStyle(.iconOnly)
                 EpisodeSearchActions(search: $search, filter: $episodeQuery.filter, canSearch: library.episodes[show.id] != nil)
                 Menu {

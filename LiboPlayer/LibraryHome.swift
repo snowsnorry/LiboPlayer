@@ -189,7 +189,6 @@ struct LibraryHome<ProfileButton: View>: View {
 
     let archiveError: String?
     let retryArchive: () -> Void
-    let signIn: () -> Void
     let browseShows: () -> Void
     let profileButton: ProfileButton
     let openDetails: (Episode, EpisodeListContext) -> Void
@@ -197,7 +196,7 @@ struct LibraryHome<ProfileButton: View>: View {
     let openShow: (Show) -> Void
 
     private var hasEpisodes: Bool {
-        library.ready && library.account != nil && !library.subscriptions.isEmpty
+        library.ready && !library.subscriptions.isEmpty
             && archiveError == nil && library.archiveReady && !library.feed.isEmpty
     }
 
@@ -377,13 +376,6 @@ struct LibraryHome<ProfileButton: View>: View {
         if !library.ready {
             if library.busy { ProgressView("Loading shows…") }
             else { Button("Load Shows") { Task { await library.refresh() } } }
-        } else if library.account == nil {
-            VStack(spacing: 12) {
-                Text("Sign in to see episodes from the shows you follow.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Sign in with Telegram", action: signIn).buttonStyle(.bordered)
-            }
-            .padding(.vertical)
         } else if library.subscriptions.isEmpty {
             ContentUnavailableView { Label("No Followed Shows", systemImage: "heart") }
                 actions: { Button("Browse Shows", action: browseShows) }
@@ -435,7 +427,6 @@ private struct SearchBarBounds: PreferenceKey {
 
 struct ShowGrid: View {
     let shows: [Show]
-    let signIn: () -> Void
     let openShow: (Show) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -452,7 +443,7 @@ struct ShowGrid: View {
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
                 .contextMenu {
                     ControlGroup {
-                        ShowFollowButton(show: show, signIn: signIn)
+                        ShowFollowButton(show: show)
                         ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
@@ -490,14 +481,12 @@ struct ShowGrid: View {
 struct ShowFollowButton: View {
     @Environment(PodcastLibrary.self) private var library
     let show: Show
-    let signIn: () -> Void
 
     var body: some View {
         let followed = library.subscriptions[show.id] != nil
         let title: LocalizedStringKey = followed ? "Unfollow Show" : "Follow Show"
         Button(title, systemImage: followed ? "heart.fill" : "heart") {
-            if library.account == nil { signIn() }
-            else { Task { await library.toggle(show) } }
+            Task { await library.toggle(show) }
         }
         .disabled(!library.changing.isEmpty || library.busy)
     }

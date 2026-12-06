@@ -68,6 +68,27 @@ enum CloudLibraryChecks {
             let current = try writer.receive(first, scope: account)
             precondition(current.value.winner?.action.playback == action)
         }
+        let guestScope = "entries/apple-guest"
+        let liked = try writer.write(LibraryAction(show: Show(id: episode.showID, name: "Show", artwork: nil), following: true),
+                                     member: CloudEntry.guest, scope: guestScope)
+        let encoded = try liked.encodedRegister()
+        let decoded = try CloudEntry.decodeRegister(encoded, member: CloudEntry.guest)
+        let legacy = try JSONDecoder().decode(LibraryRegister.self, from: encoded)
+        precondition(decoded == liked.value && legacy.winner == nil)
+        let saved = try writer.write(bookmark(true), member: CloudEntry.guest, scope: guestScope)
+        let consumed = try writer.transferGuestEntry(saved, from: "apple-guest", to: "member", scope: "apple-guest")
+        precondition(consumed?.imported?.value.winner?.action.bookmark == true)
+        let retry = try writer.transferGuestEntry(saved, from: "apple-guest", to: "other-member", scope: "apple-guest")
+        precondition(retry == nil)
+        let delayed = try writer.receive(saved, scope: guestScope)
+        precondition(delayed.value.winner?.action.canTransfer == false)
+        _ = try writer.write(progress(10), member: "member", scope: guestScope, time: 20)
+        let older = try writer.write(progress(90), member: CloudEntry.guest, scope: guestScope, time: 10)
+        let preserved = try writer.transferGuestEntry(older, from: "apple-guest", to: "member", scope: "apple-guest")
+        precondition(preserved != nil && preserved?.imported == nil)
+        let finished = try writer.write(LibraryAction(episode: episode, playback: .finished), member: CloudEntry.guest, scope: guestScope, time: 30)
+        let transferred = try writer.transferGuestEntry(finished, from: "apple-guest", to: "member", scope: "apple-guest")
+        precondition(transferred?.imported?.studioMark?.played == true && transferred?.imported?.value.winner?.time == 30)
         let credential = StudioCredential(token: "synthetic", signedIn: true, accountID: "studio", sessionID: "old")
         func decision(_ local: StudioCredential?, _ id: String?, _ active: Bool, tag: String? = "r1") -> StudioCredential.CloudDecision {
             StudioCredential.cloudDecision(local: local, owner: "apple-a", currentID: id, active: active, changeTag: tag)

@@ -28,17 +28,11 @@ struct WatchCatalog: View {
                     WatchArt(address: show.artwork, size: 35)
                     Text(show.name).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     let follows = library.subscriptions[show.id] != nil
-                    if library.account == nil {
-                        NavigationLink(value: WatchRoute.account) {
-                            Image(systemName: "heart").frame(minWidth: 36, minHeight: 40)
-                        }.accessibilityLabel("Sign in to follow show")
-                    } else {
-                        Button { Task { await library.toggle(show) } } label: {
-                            Image(systemName: follows ? "heart.fill" : "heart").frame(minWidth: 36, minHeight: 40)
-                        }
-                        .disabled(!library.changing.isEmpty)
-                        .accessibilityLabel(follows ? Text("Unfollow Show") : Text("Follow Show"))
+                    Button { Task { await library.toggle(show) } } label: {
+                        Image(systemName: follows ? "heart.fill" : "heart").frame(minWidth: 36, minHeight: 40)
                     }
+                    .disabled(!library.changing.isEmpty)
+                    .accessibilityLabel(follows ? Text("Unfollow Show") : Text("Follow Show"))
                 }.listRowBackground(Color.clear)
             }
             let hasLatest = route == .latest && !library.feed.isEmpty
@@ -105,8 +99,7 @@ struct WatchCatalog: View {
 
     @ViewBuilder private var emptySubscriptions: some View {
         Text("No Followed Shows")
-        if library.account == nil { NavigationLink("Account", value: WatchRoute.account) }
-        else { NavigationLink("Browse Shows", value: WatchRoute.allShows) }
+        NavigationLink("Browse Shows", value: WatchRoute.allShows)
     }
 
     private struct LoadID: Hashable { let route: WatchRoute; let session: ObjectIdentifier; let attempt: Int }

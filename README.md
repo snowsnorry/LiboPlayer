@@ -8,7 +8,7 @@ Library opens with Following, Saved and Downloaded. Below them, Latest Episodes 
 
 On iPad, the collection links share a row and the search field and listening filter stay visible as you scroll. Tap the ellipsis on an episode or on the floating mini-player to open the same actions as a long press on an episode.
 
-Downloaded audio plays offline after restarting the app. Guest collections and each signed-in account have separate storage. Signed-in bookmarks and listening positions can be changed offline and sync through a private CloudKit database. Each device keeps its own downloads.
+Downloaded audio plays offline after restarting the app. Guest collections and each signed-in account have separate storage. Guest bookmarks, followed shows and listening progress are saved locally and sync across devices using the same private iCloud account. Guests can download free episodes. After Telegram sign-in, choose Add to Account to merge the guest library and keep downloaded files on this device. Choose Later to import from the account profile.
 
 ## Listening
 

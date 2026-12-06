@@ -101,14 +101,14 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         guard version == identityVersion else { throw CancellationError() }
         if accountStatus == .noAccount {
             invalidateEngine()
-            library.confirmCloudAccount(nil)
+            try library.confirmCloudAccount(nil)
             state = .signedOut
             return
         }
         guard accountStatus == .available else { throw LibraryError.unavailable }
         let owner = try await container.userRecordID().recordName
         guard version == identityVersion else { throw CancellationError() }
-        library.confirmCloudAccount(owner)
+        try library.confirmCloudAccount(owner)
         if account != owner || engine == nil {
             invalidateEngine()
             guard let store else { throw LibraryError.unavailable }
@@ -165,7 +165,7 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         try ensure(engine)
         guard user.recordName == owner else {
             invalidateEngine()
-            library.confirmCloudAccount(user.recordName)
+            try library.confirmCloudAccount(user.recordName)
             requested = true
             throw CancellationError()
         }
@@ -325,9 +325,9 @@ final class CloudCoordinator: CKSyncEngineDelegate {
     private func accept(_ record: CKRecord, account: String, source: CKSyncEngine) throws {
         guard record.recordType == "LibraryEntry", let data = record["value"] as? Data,
               let member = record["member"] as? String, let store else { return }
-        let register = try JSONDecoder().decode(LibraryRegister.self, from: data)
+        let register = try CloudEntry.decodeRegister(data, member: member)
         guard let action = register.winner?.action,
-              record.recordID == recordID(CloudEntry.name(member: member, episode: action.episode.id, bookmark: action.bookmark != nil)) else { return }
+              record.recordID == recordID(try action.recordName(member: member)) else { return }
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
@@ -361,7 +361,7 @@ final class CloudCoordinator: CKSyncEngineDelegate {
                 }
                 let record = existing ?? CKRecord(recordType: "LibraryEntry", recordID: id)
                 record["member"] = entry.member
-                record["value"] = try JSONEncoder().encode(entry.value)
+                record["value"] = try entry.encodedRegister()
                 records.append(record)
             }
         } catch { state = .retry; return nil }

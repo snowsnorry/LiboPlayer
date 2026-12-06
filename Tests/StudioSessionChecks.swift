@@ -55,7 +55,8 @@ private final class FixtureAPI: URLProtocol {
         case ("DELETE", "/api/subscriptions/sub"), ("POST", "/api/subscriptions"):
             precondition(bearer == "Bearer member-fixture")
             Self.followed = request.httpMethod == "POST"
-            status = 204
+            headers["Content-Type"] = "text/html; charset=utf-8"
+            body = Self.followed ? "sub" : "OK"
         case ("GET", "/api/tagsRelations"):
             precondition(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "t")
             body = #"[{"feed":"show"},{"feed":"show"},{"feed":"other","active":false}]"#
@@ -176,6 +177,11 @@ struct StudioSessionChecks {
         let unfollowed = try await session.setFollow(false, show: show)
         let followed = try await session.setFollow(true, show: show)
         precondition(unfollowed.isEmpty && followed["show"] == "sub")
+        // A successful HTTP response alone cannot consume a guest follow.
+        do {
+            _ = try await session.setFollow(true, show: other)
+            preconditionFailure("Accepted a follow missing from the account")
+        } catch LibraryError.unavailable {}
         let stub = Episode(id: "a", showID: show.id, name: "A", published: 0, duration: 0,
                            locked: false, played: false, artwork: nil, track: nil)
         let stream = try await session.stream(for: stub)

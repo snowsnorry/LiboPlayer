@@ -359,16 +359,14 @@ struct EpisodeSaveButton: View {
     let episode: Episode
 
     var body: some View {
-        if library.hasAccess(to: episode) {
-            let saved = library.isSaved(episode.id)
-            let title: LocalizedStringKey = saved ? "Unsave" : "Save"
-            Button {
-                library.setSaved(!saved, for: episode)
-            } label: {
-                Label(title, systemImage: saved ? "bookmark.slash" : "bookmark")
-            }
-            .tint(.yellow)
+        let saved = library.isSaved(episode.id)
+        let title: LocalizedStringKey = saved ? "Unsave" : "Save"
+        Button {
+            library.setSaved(!saved, for: episode)
+        } label: {
+            Label(title, systemImage: saved ? "bookmark.slash" : "bookmark")
         }
+        .tint(.yellow)
     }
 }
 
@@ -378,7 +376,12 @@ struct EpisodeDownloadButton: View {
 
     var body: some View {
         let downloaded = library.collection.localURL(episode.id) != nil
-        if library.hasAccess(to: episode), downloaded || !library.unavailableIDs.contains(episode.id) {
+        if !library.hasAccess(to: episode) {
+            Button("Download", image: .lockedDownload) {}
+                .tint(.gray)
+                .disabled(true)
+                .accessibilityValue(Text("Subscription required"))
+        } else if downloaded || !library.unavailableIDs.contains(episode.id) {
             let downloading = library.collection.downloadsInProgress[episode.id] != nil
             Button {
                 Task { await library.toggleDownload(episode) }

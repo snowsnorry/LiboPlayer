@@ -285,12 +285,18 @@ final class StudioSession {
 
     func setFollow(_ following: Bool, show: Show) async throws -> [String: String] {
         let before = try await readSubscriptions()
-        if let id = before[show.id] {
-            guard !following else { return before }
-            _ = try await api(["subscriptions", id], method: "DELETE")
-        } else {
-            guard following else { return before }
-            _ = try await api(["subscriptions"], method: "POST", body: ["feed": show.id])
+        let subscription = before[show.id]
+        let alreadyFollowing = subscription != nil
+        guard following != alreadyFollowing else { return before }
+        do {
+            if let subscription {
+                _ = try await api(["subscriptions", subscription], method: "DELETE")
+            } else {
+                _ = try await api(["subscriptions"], method: "POST", body: ["feed": show.id])
+            }
+        } catch LibraryError.unavailable {
+            // Studio can return a plain subscription ID labeled text/html.
+            // Verify the mutation against the account before reporting failure.
         }
         let after = try await readSubscriptions()
         guard (after[show.id] != nil) == following else { throw LibraryError.unavailable }

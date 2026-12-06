@@ -140,6 +140,10 @@ struct AccountProfileScreen: View {
                         Button("Sign in with Telegram", action: signIn)
                     }
                     Divider()
+                    if library.hasGuestData {
+                        Button("Add Guest Library") { Task { await library.importGuestLibrary() } }
+                            .disabled(library.importingGuest)
+                    }
                     Button { confirmingSignOut = true } label: {
                         Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

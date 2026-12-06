@@ -2,6 +2,8 @@ import SwiftUI
 import WebKit
 
 struct SignInPage: View {
+    let didSignIn: (String) -> Void
+
     @Environment(PodcastLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +72,7 @@ struct SignInPage: View {
 
     @ViewBuilder private var explanation: some View {
         if !showingTelegram {
-            Text("Sign in to see the shows you follow.")
+            Text("Connect your Telegram account to Libo/Libo.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -111,7 +113,8 @@ struct SignInPage: View {
         Task {
             defer { saving = false }
             do {
-                try await library.useCredential(credential)
+                let sessionID = try await library.useCredential(credential)
+                didSignIn(sessionID)
                 dismiss()
             } catch {
                 if error as? LibraryError == .expired { pendingCredential = nil }

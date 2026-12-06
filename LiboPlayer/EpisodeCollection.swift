@@ -222,6 +222,22 @@ final class EpisodeCollection {
         }
     }
 
+    func importDownloads(from sourceShelf: EpisodeCollection, freeOnly: Bool = true) throws {
+        if let error = sourceShelf.loadError ?? loadError { throw error }
+        for episode in sourceShelf.downloaded where !freeOnly || !episode.locked {
+            guard let source = sourceShelf.localURL(episode.id) else { continue }
+            if localURL(episode.id) == nil {
+                try prepareStaging()
+                let staged = stagingDirectory.appending(component: UUID().uuidString)
+                defer { try? files.removeItem(at: staged) }
+                do { try files.linkItem(at: source, to: staged) }
+                catch { try files.copyItem(at: source, to: staged) }
+                try install(staged, episode: episode, show: sourceShelf.cachedShow(episode.showID), extension: source.pathExtension)
+            }
+            try sourceShelf.removeDownload(episode.id)
+        }
+    }
+
     func removeDownload(_ id: String) throws {
         guard let file = localURL(id) else { return }
         var next = index

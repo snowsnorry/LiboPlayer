@@ -68,8 +68,29 @@ final class PodcastLibrary {
     private var serverPlayed: Set<String>?
     private(set) var updatingPlayed = Set<String>()
     let store: CloudStore?
-    var storageOwner: String? { currentCredential?.storageOwner }
+    private struct GuestLocation: Codable {
+        var cloud: String?
+        var storage: String?
+        var scope: String { cloud ?? "local" }
+    }
+    private var guestLocation = GuestLocation()
+    private var guestCollection: EpisodeCollection
+    private var legacyProgress = [String: LegacyProgress]()
+    private var guestEntries: [String: CloudEntry] = [:]
+    private var guestFollows: [String: String] {
+        guestEntries.values.reduce(into: [:]) { result, entry in
+            if let action = entry.value.winner?.action, action.following == true,
+               action.transferredTo == nil, let show = action.show { result[show.id] = show.id }
+        }
+    }
+    var hasGuestData: Bool {
+        isSignedIn && (!legacyProgress.isEmpty || !guestCollection.downloaded.isEmpty || guestEntries.values.contains { $0.value.winner?.action.canTransfer == true })
+    }
+    private(set) var importingGuest = false
+    var libraryMember: String { account ?? CloudEntry.guest }
+    var storageOwner: String? { currentCredential?.storageOwner ?? guestLocation.storage }
     var dataScope: String {
+        if account == nil { return guestLocation.scope }
         if let cloud = currentCredential?.libraryAccount { return cloud }
         return "local"
     }
@@ -99,7 +120,9 @@ final class PodcastLibrary {
 
     init() {
         store = try? CloudStore()
-        collection = EpisodeCollection(account: nil)
+        let initialShelf = EpisodeCollection(account: nil)
+        guestCollection = initialShelf
+        collection = initialShelf
         do { try EpisodeCollection.launchStagingCleanup.get() }
         catch { message = LibraryError.message(for: error) }
         do {
@@ -109,7 +132,10 @@ final class PodcastLibrary {
             if let saved, !saved.signedIn || saved.sessionID != nil {
                 currentCredential = saved
             }
-            collection = EpisodeCollection(account: storageOwner)
+            guestLocation = try store?.get(GuestLocation.self, "guest", "location") ?? GuestLocation()
+            guestCollection = EpisodeCollection(account: guestLocation.storage)
+            collection = account == nil ? guestCollection : EpisodeCollection(account: storageOwner)
+            try loadGuestLibrary()
             serverPlayed = Self.cachedPlayed(for: storageOwner)
             try loadEntries()
         } catch { message = LibraryError.message(for: error) }
@@ -158,7 +184,16 @@ final class PodcastLibrary {
         }
     }
 
-    var followedShows: [Show] { shows.filter { subscriptions[$0.id] != nil } }
+    var followedShows: [Show] {
+        let followed = shows.filter { subscriptions[$0.id] != nil }
+        guard account == nil, !ready else { return followed }
+        let known = Set(followed.map(\.id))
+        return followed + guestEntries.values.compactMap { entry in
+            guard let action = entry.value.winner?.action, action.following == true, action.transferredTo == nil,
+                  let show = action.show, !known.contains(show.id) else { return nil }
+            return show
+        }
+    }
     #if os(watchOS)
     private var cachedHome: StudioHome?
     private var cachedArchives = Set<String>()
@@ -172,7 +207,7 @@ final class PodcastLibrary {
             cachedHome = watchCache.read(StudioHome.self, key: "home")
             homeItems = watchCache.read([String: Episode].self, key: "homeItems") ?? [:]
             shows = cached.shows
-            subscriptions = cached.subscriptions
+            subscriptions = account == nil ? guestFollows : cached.subscriptions
             if serverPlayed == nil { serverPlayed = Set(cached.played) }
         }
         return true
@@ -198,16 +233,15 @@ final class PodcastLibrary {
     }
 
     var savedEpisodes: [Episode] {
-        guard account != nil else { return collection.saved }
         return entries.values.compactMap {
-            guard let action = $0.value.winner?.action, action.bookmark == true else { return nil }
-            return session.isAvailable ? session.withCurrentAccess(action.episode) : action.episode
+            guard let action = $0.value.winner?.action, action.bookmark == true, action.transferredTo == nil, let episode = action.episode else { return nil }
+            return session.isAvailable ? session.withCurrentAccess(episode) : episode
         }.sorted(by: Episode.precedes)
     }
 
     func isSaved(_ id: String) -> Bool {
-        guard let account else { return collection.isSaved(id) }
-        return entries[CloudEntry.name(member: account, episode: id, bookmark: true)]?.value.winner?.action.bookmark == true
+        let action = entries[CloudEntry.name(member: libraryMember, episode: id, bookmark: true)]?.value.winner?.action
+        return action?.bookmark == true && action?.transferredTo == nil
     }
 
     func checkSavedAvailability() async {
@@ -239,7 +273,7 @@ final class PodcastLibrary {
     private func loadEntries() throws {
         unavailableIDs = try store?.get(Set<String>.self, "unavailable", storageOwner ?? "guest") ?? []
         entries = [:]
-        guard let account else { return }
+        guard let account else { entries = guestEntries; subscriptions = guestFollows; return }
         guard let store else { throw LibraryError.unavailable }
         for entry in try store.all(CloudEntry.self, "entries/" + dataScope) where entry.member == account {
             entries[entry.name] = entry
@@ -247,17 +281,24 @@ final class PodcastLibrary {
     }
 
     func apply(_ entry: CloudEntry, scope: String) {
-        guard scope == dataScope, entry.member == account else { return }
+        if scope == guestLocation.scope, entry.member == CloudEntry.guest {
+            guestEntries[entry.name] = entry
+            if account == nil, entry.value.winner?.action.following != nil {
+                subscriptions = guestFollows
+                rebuildFeed()
+            }
+        }
+        guard scope == dataScope, entry.member == libraryMember else { return }
         let changed = entries[entry.name]?.value != entry.value
         entries[entry.name] = entry
         if changed, entry.value.winner?.action.playback != nil { progressChanged?(entry) }
     }
 
     func writeAction(_ action: LibraryAction) {
-        guard let account else { return }
+        guard account != nil || action.playback == nil || (action.episode?.locked == false && action.episode?.access == nil) else { return }
         do {
             guard let store else { throw LibraryError.unavailable }
-            let entry = try store.transaction { try store.write(action, member: account, scope: "entries/" + dataScope) }
+            let entry = try store.transaction { try store.write(action, member: libraryMember, scope: "entries/" + dataScope) }
             apply(entry, scope: dataScope)
             queueCloudEntry?(entry, dataScope)
         } catch { message = LibraryError.message(for: error) }
@@ -282,16 +323,11 @@ final class PodcastLibrary {
 
     func hasAccess(to episode: Episode) -> Bool {
         let current = session.isAvailable ? session.withCurrentAccess(episode) : episode
-        return !current.locked
+        return !current.locked && (account != nil || current.access == nil)
     }
 
     func setSaved(_ saved: Bool, for episode: Episode) {
-        if account != nil {
-            writeAction(LibraryAction(episode: episode.offlineMetadata, bookmark: saved, show: show(for: episode)))
-        } else {
-            do { try collection.setSaved(saved, episode: episode, show: show(for: episode)) }
-            catch { message = error.localizedDescription }
-        }
+        writeAction(LibraryAction(episode: episode.offlineMetadata, bookmark: saved, show: show(for: episode)))
     }
 
     func toggleDownload(_ episode: Episode) async {
@@ -310,7 +346,7 @@ final class PodcastLibrary {
     func download(_ episode: Episode, to shelf: EpisodeCollection) async throws {
         guard collection === shelf else { throw CancellationError() }
         guard !unavailableIDs.contains(episode.id) else { throw LibraryError.removedResource }
-        guard !episode.locked else { throw LibraryError.locked }
+        guard hasAccess(to: episode) else { throw LibraryError.locked }
         guard downloads[episode.id] == nil else { return }
         let generation = identityGeneration
         let task = Task { try await self.downloadFile(episode, to: shelf) }
@@ -335,7 +371,7 @@ final class PodcastLibrary {
         guard shelf === collection else { throw CancellationError() }
         try Task.checkCancellation()
         let current = session.withCurrentAccess(episode)
-        guard !current.locked else { throw LibraryError.locked }
+        guard hasAccess(to: current) else { throw LibraryError.locked }
         try shelf.install(audioFile, episode: current, show: show(for: episode), extension: audioFile.pathExtension)
     }
 
@@ -356,11 +392,12 @@ final class PodcastLibrary {
         return try await reloadCatalog()
     }
 
-    func useCredential(_ credential: StudioCredential) async throws {
+    func useCredential(_ credential: StudioCredential) async throws -> String {
         let generation = identityGeneration
         var verified = try await StudioSession().validateMember(credential)
         guard generation == identityGeneration else { throw CancellationError() }
-        verified.sessionID = UUID().uuidString
+        let sessionID = UUID().uuidString
+        verified.sessionID = sessionID
         verified.replacesSession = knownCloudSession
         verified.cloudAccount = knownCloudAccount
         guard let member = verified.accountID else { throw LibraryError.expired }
@@ -370,6 +407,7 @@ final class PodcastLibrary {
         } else { verified.storageKey = try localStorageKey(for: member) }
         try install(verified)
         scheduleCloud?()
+        return sessionID
     }
 
     private func localStorageKey(for member: String) throws -> String {
@@ -411,6 +449,10 @@ final class PodcastLibrary {
         return try store.transaction {
             let scope = "storage/" + cloud
             let key = try store.get(String.self, scope, member) ?? localKey ?? UUID().uuidString
+            if let localKey, key != localKey {
+                let local = collection.account == localKey ? collection : EpisodeCollection(account: localKey)
+                try EpisodeCollection(account: key).importDownloads(from: local, freeOnly: false)
+            }
             try store.put(key, scope, member)
             for local in try store.all(CloudEntry.self, "entries/local") where local.member == member {
                 let target = "entries/" + cloud
@@ -464,13 +506,16 @@ final class PodcastLibrary {
         stopPlayback?()
         cancelWatchDownloads?()
         resetIdentity(to: nil)
+        do { try loadEntries() } catch { message = LibraryError.message(for: error) }
+        for entry in entries.values { progressChanged?(entry) }
     }
 
-    func confirmCloudAccount(_ owner: String?) {
+    func confirmCloudAccount(_ owner: String?) throws {
         cloudIdentity = .verified(owner)
         // The Keychain may have unlocked after launch while the catalog was loading.
         let credential = currentCredential ?? (try? StudioCredential.saved())
         if let previous = credential?.cloudAccount, previous != owner { leaveCloudAccount(previous) }
+        try selectGuestLibrary(cloud: owner)
     }
 
     func leaveCloudAccount(_ previous: String) {
@@ -532,7 +577,7 @@ final class PodcastLibrary {
         homeItems = [:]
         missingHomeItems = []
         if storageOwner != credential?.storageOwner || currentCredential?.sessionID != credential?.sessionID {
-            collection = EpisodeCollection(account: credential?.storageOwner)
+            collection = credential?.accountID == nil ? guestCollection : EpisodeCollection(account: credential?.storageOwner)
         }
         currentCredential = credential
         entries = [:]
@@ -584,9 +629,9 @@ final class PodcastLibrary {
             missingHomeItems = []
             episodes.removeAll()
             shows = catalog.shows
-            let changedOwner = storageOwner != candidate.credential?.storageOwner
+            let changedOwner = storageOwner != (candidate.credential?.storageOwner ?? guestLocation.storage)
             if changedOwner {
-                collection = EpisodeCollection(account: candidate.credential?.storageOwner)
+                collection = candidate.credential?.accountID == nil ? guestCollection : EpisodeCollection(account: candidate.credential?.storageOwner)
                 serverPlayed = Self.cachedPlayed(for: candidate.credential?.storageOwner)
             }
             currentCredential = candidate.credential
@@ -601,10 +646,11 @@ final class PodcastLibrary {
             watchCache.store(offlineHome, key: "home")
             watchCache.store(catalog, key: "catalog")
             #endif
-            subscriptions = catalog.subscriptions
+            subscriptions = account == nil ? guestFollows : catalog.subscriptions
             storePlayed(Set(catalog.played))
             ready = true
             rebuildFeed()
+            if !legacyProgress.isEmpty { Task { try? await restoreLegacyProgress(using: candidate) } }
             return candidate
         }
         catalogLoad = load
@@ -734,7 +780,11 @@ final class PodcastLibrary {
     }
 
     func toggle(_ show: Show) async {
-        guard account != nil, changing.isEmpty, !busy else { return }
+        if account == nil {
+            writeAction(LibraryAction(show: show, following: subscriptions[show.id] == nil))
+            return
+        }
+        guard changing.isEmpty, !busy, !importingGuest else { return }
         changing.insert(show.id)
         let generation = identityGeneration
         defer { if generation == identityGeneration { changing.remove(show.id) } }
@@ -756,5 +806,164 @@ final class PodcastLibrary {
         var ids = Set<String>()
         feed = episodes.filter { subscriptions[$0.key] != nil }
             .flatMap(\.value).filter { ids.insert($0.id).inserted }.sorted(by: Episode.precedes)
+    }
+}
+
+private extension PodcastLibrary {
+    struct LegacyProgress: Codable {
+        let mode: ListeningAction
+        let seconds: Double
+    }
+
+    func restoreLegacyProgress(using source: StudioSession) async throws {
+        guard let store else { throw LibraryError.unavailable }
+        let key = guestLocation.storage ?? "guest"
+        for (id, progress) in legacyProgress {
+            let episode: Episode?
+            do { episode = try await source.episode(id: id) }
+            catch LibraryError.removedResource { episode = nil }
+            guard source === session, key == (guestLocation.storage ?? "guest") else { throw CancellationError() }
+            let name = CloudEntry.name(member: CloudEntry.guest, episode: id, bookmark: false)
+            let scope = guestLocation.scope
+            if let episode, !episode.locked, episode.access == nil, guestEntries[name] == nil {
+                let action = LibraryAction(episode: episode, playback: progress.mode, seconds: progress.seconds)
+                let entry = try store.write(action, member: CloudEntry.guest, scope: "entries/" + scope, time: 0)
+                apply(entry, scope: scope)
+                queueCloudEntry?(entry, scope)
+            }
+            legacyProgress[id] = nil
+            try store.put(legacyProgress, "guestLegacyProgress", key)
+        }
+    }
+
+    func loadGuestLibrary() throws {
+        guard let store else { throw LibraryError.unavailable }
+        let scope = "entries/" + guestLocation.scope
+        let shelf = guestCollection
+        if let error = shelf.loadError { throw error }
+        let legacyKey = guestLocation.storage ?? "guest"
+        if try store.get(Bool.self, "guestMigration", legacyKey) != true {
+            try store.transaction {
+                for episode in shelf.saved {
+                    let action = LibraryAction(episode: episode, bookmark: true, show: shelf.cachedShow(episode.showID))
+                    _ = try store.write(action, member: CloudEntry.guest, scope: scope, time: 0)
+                }
+                let owner = guestLocation.storage.map { "account." + $0 } ?? "guest"
+                if let data = UserDefaults.standard.data(forKey: "listening.v1." + owner) {
+                    let history = try JSONDecoder().decode(ListeningHistory.self, from: data)
+                    var unresolved = [String: LegacyProgress]()
+                    for id in Set(history.positions.keys).union(history.pendingMarks.keys) {
+                        let mode: ListeningAction = history.positions[id] != nil ? .position : (history.pendingMarks[id] == true ? .finished : .reset)
+                        let progress = LegacyProgress(mode: mode, seconds: history.positions[id] ?? 0)
+                        if let episode = history.resumeEpisodes?[id] ?? (shelf.saved + shelf.downloaded).first(where: { $0.id == id }) {
+                            if !episode.locked {
+                                _ = try store.write(LibraryAction(episode: episode, playback: mode, seconds: progress.seconds),
+                                                    member: CloudEntry.guest, scope: scope, time: 0)
+                            }
+                        } else { unresolved[id] = progress }
+                    }
+                    try store.put(unresolved, "guestLegacyProgress", legacyKey)
+                }
+                try store.put(true, "guestMigration", legacyKey)
+            }
+        }
+        legacyProgress = try store.get([String: LegacyProgress].self, "guestLegacyProgress", legacyKey) ?? [:]
+        let rows = try store.all(CloudEntry.self, scope).filter { $0.member == CloudEntry.guest }
+        guestEntries = Dictionary(uniqueKeysWithValues: rows.map { ($0.name, $0) })
+    }
+
+    func selectGuestLibrary(cloud: String?) throws {
+        guard cloud != guestLocation.cloud else { return }
+        guard let store else { throw LibraryError.unavailable }
+        let existing = try cloud.flatMap { try store.get(GuestLocation.self, "guestOwners", $0) }
+        if account == nil, guestLocation.cloud != nil || existing != nil && existing?.storage != guestLocation.storage { leavingOwner?() }
+        let old = guestLocation
+        let location = try store.transaction {
+            var next = GuestLocation(cloud: cloud, storage: UUID().uuidString)
+            if let cloud {
+                if let existing { next = existing }
+                else if old.cloud == nil { next.storage = old.storage }
+                if old.cloud == nil {
+                    for entry in guestEntries.values {
+                        var merged = try store.get(CloudEntry.self, "entries/" + cloud, entry.name) ?? entry
+                        merged.value.merge(entry.value)
+                        merged.dirty = true
+                        try store.put(merged, "entries/" + cloud, merged.name)
+                        try store.remove("entries/local", entry.name)
+                    }
+                    if next.storage != old.storage {
+                        try EpisodeCollection(account: next.storage).importDownloads(from: guestCollection)
+                    }
+                }
+                try store.put(next, "guestOwners", cloud)
+            }
+            try store.put(next, "guest", "location")
+            return next
+        }
+        guestLocation = location
+        if old.storage != location.storage { guestCollection = EpisodeCollection(account: location.storage) }
+        try loadGuestLibrary()
+        if account == nil {
+            if old.storage != location.storage {
+                resetIdentity(to: nil)
+                Task { await refresh(quietIfCached: true) }
+            }
+            collection = guestCollection
+            try loadEntries()
+            ownerChanged?()
+            for entry in entries.values { progressChanged?(entry) }
+        }
+    }
+}
+
+extension PodcastLibrary {
+    func importGuestLibrary() async {
+        guard !importingGuest, let member = account, let store else { return }
+        let sessionID = currentCredential?.sessionID
+        let guest = guestCollection
+        importingGuest = true
+        defer { importingGuest = false }
+        do {
+            try collection.importDownloads(from: guest)
+            if !legacyProgress.isEmpty {
+                try await restoreLegacyProgress(using: sessionForRequest())
+            }
+            // Commit offline changes before follows, which require the Studio service.
+            let pending = guestEntries.values.sorted { lhs, rhs in
+                lhs.value.winner?.action.following == nil && rhs.value.winner?.action.following != nil
+            }
+            for entry in pending {
+                guard let revision = entry.value.winner, revision.action.canTransfer else { continue }
+                guard member == account, currentCredential?.sessionID == sessionID, guestCollection === guest else { throw CancellationError() }
+                let action = revision.action
+                if action.following == true, let show = action.show {
+                    let source = try await sessionForRequest()
+                    guard account == member, currentCredential?.sessionID == sessionID, guestCollection === guest,
+                          guestEntries[entry.name]?.value.winner?.id == revision.id else { throw CancellationError() }
+                    let updated: [String: String]
+                    do { updated = try await source.setFollow(true, show: show) }
+                    catch LibraryError.unavailable {
+                        guard source === session else { throw CancellationError() }
+                        message = AppLocalization.string("Couldn’t confirm that you follow “\(show.name)”. You can retry the transfer from your profile.")
+                        return
+                    }
+                    guard source === session else { throw CancellationError() }
+                    subscriptions = updated
+                    rebuildFeed()
+                }
+                guard account == member, currentCredential?.sessionID == sessionID, guestCollection === guest,
+                      guestEntries[entry.name]?.value.winner?.id == revision.id else { throw CancellationError() }
+                let guestScope = guestLocation.scope
+                guard let changes = try store.transferGuestEntry(entry, from: guestScope, to: member, scope: dataScope) else { continue }
+                if let imported = changes.imported {
+                    apply(imported, scope: dataScope)
+                    queueCloudEntry?(imported, dataScope)
+                }
+                apply(changes.receipt, scope: guestScope)
+                queueCloudEntry?(changes.receipt, guestScope)
+            }
+            scheduleCloud?()
+        } catch is CancellationError { }
+        catch { message = LibraryError.message(for: error) }
     }
 }

@@ -65,9 +65,11 @@ final class PodcastPlayer {
     var expanded = false
     var message: String?
 
+    private var libraryOwner: String { library.storageOwner.map { "account." + $0 } ?? "guest" }
+
     init(library: PodcastLibrary) {
         self.library = library
-        owner = library.storageOwner.map { "account." + $0 } ?? "guest"
+        owner = libraryOwner
         restoreHistory()
         restoreSession()
         transportObserver = engine.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
@@ -83,7 +85,7 @@ final class PodcastPlayer {
         }
         installCommands()
         library.finalPlayback = { [weak self] in
-            guard let self, self.owner == self.library.storageOwner.map({ "account." + $0 }),
+            guard let self, self.owner == self.libraryOwner,
                   self.playing, self.engine.timeControlStatus == .playing,
                   let episode = self.current else { return nil }
             let seconds = self.pendingSeekPosition ?? self.engine.currentTime().seconds
@@ -102,7 +104,7 @@ final class PodcastPlayer {
     }
 
     func useAccount() {
-        let key = library.storageOwner.map { "account." + $0 } ?? "guest"
+        let key = libraryOwner
         guard owner != key else { return }
         save()
         clearItem()
@@ -136,12 +138,14 @@ final class PodcastPlayer {
     }
 
     private func applyProgress(_ entry: CloudEntry) {
-        guard owner == library.storageOwner.map({ "account." + $0 }),
+        guard owner == libraryOwner,
               let revision = entry.value.winner, let action = revision.action.playback else { return }
-        let episode = revision.action.episode
+        guard let episode = revision.action.episode else { return }
         guard history.appliedCloudRevision?[episode.id] != revision.id else { return }
-        let offset = action == .position ? revision.action.seconds : 0
-        if action == .position {
+        let offset = action == .position && revision.action.transferredTo == nil ? revision.action.seconds : 0
+        if revision.action.transferredTo != nil {
+            history.clearLocalStatus(episode.id)
+        } else if action == .position {
             history.record(offset, for: episode)
         } else {
             history.removePosition(episode.id)
@@ -160,7 +164,7 @@ final class PodcastPlayer {
     }
 
     private func publishProgress(_ action: ListeningAction, _ episode: Episode, seconds: Double = 0) {
-        guard owner == library.storageOwner.map({ "account." + $0 }) else { return }
+        guard owner == libraryOwner else { return }
         if episode.id == current?.id { nextResumePosition = nil }
         publishingProgress = true
         defer { publishingProgress = false }
@@ -208,14 +212,14 @@ final class PodcastPlayer {
     }
 
     func isFinished(_ episode: Episode) -> Bool {
-        if let member = library.account, let action = library.entries[CloudEntry.name(member: member, episode: episode.id, bookmark: false)]?.value.winner?.action.playback {
-            return action == .finished
+        if let action = library.entries[CloudEntry.name(member: library.libraryMember, episode: episode.id, bookmark: false)]?.value.winner?.action {
+            return action.transferredTo == nil && action.playback == .finished
         }
         return history.isFinished(episode.id, serverPlayed: library.wasPlayed(episode))
     }
 
     func mark(_ episode: Episode, played: Bool) async {
-        guard owner == (library.storageOwner.map { "account." + $0 } ?? "guest") else { return }
+        guard owner == libraryOwner else { return }
         publishProgress(played ? .finished : .reset, episode)
         if played {
             history.finish(episode.id)
@@ -247,13 +251,13 @@ final class PodcastPlayer {
     }
 
     private func synchronizeListening() {
-        guard let account = library.account, owner == library.storageOwner.map({ "account." + $0 }), listeningSync == nil else { return }
+        guard let account = library.account, owner == libraryOwner, listeningSync == nil else { return }
         listeningSync = Task {
             defer { if !Task.isCancelled { listeningSync = nil } }
             do {
                 let source = try await library.refreshPlayed(for: account)
                 #if os(iOS)
-                guard !Task.isCancelled, owner == library.storageOwner.map({ "account." + $0 }), source === library.session else { return }
+                guard !Task.isCancelled, owner == libraryOwner, source === library.session else { return }
                 pruneFinishedUpcoming()
                 #endif
                 var failed = [String: CloudEntry.StudioMark]()
@@ -297,7 +301,14 @@ final class PodcastPlayer {
             history.record(position, for: episode)
             persist()
         }
-        if publish || firstProgress {
+        // Publish checkpoints during long uninterrupted guest playback as well as on pause.
+        let guestCheckpoint: Bool
+        if library.account == nil, canRecord {
+            let key = CloudEntry.name(member: CloudEntry.guest, episode: episode.id, bookmark: false)
+            let previous = library.entries[key]?.value.winner?.action.seconds ?? 0
+            guestCheckpoint = abs(position - previous) >= 30
+        } else { guestCheckpoint = false }
+        if publish || firstProgress || guestCheckpoint {
             publishProgress(.position, episode, seconds: position)
         }
     }

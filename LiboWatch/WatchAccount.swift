@@ -20,6 +20,10 @@ struct WatchAccount: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if library.isSignedIn {
+                    if library.hasGuestData {
+                        Button("Add Guest Library") { Task { await library.importGuestLibrary() } }
+                            .disabled(library.importingGuest)
+                    }
                     Button("Sign Out", role: .destructive) { confirmingSignOut = true }
                 }
             }

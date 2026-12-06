@@ -39,7 +39,7 @@ struct LiboWatchApp: App {
                     if phase == .active { await player.refreshListeningWhileActive() }
                 }
                 .onChange(of: library.storageOwner) { player.useAccount(); downloads.resume() }
-                .onChange(of: phase) { _, phase in if phase == .active { downloads.resume(retryWaiting: true) } else { player.save() } }
+                .onChange(of: phase) { _, phase in if phase == .active { downloads.resume(retryWaiting: true) } else { player.save(publish: player.playing) } }
         }
     }
 }

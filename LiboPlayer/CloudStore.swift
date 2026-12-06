@@ -4,11 +4,25 @@ import SQLite3
 
 enum ListeningAction: String, Codable { case position, finished, reset, replay }
 struct LibraryAction: Codable, Equatable {
-    var episode: Episode
+    var episode: Episode?
     var bookmark: Bool?
     var playback: ListeningAction?
     var seconds: Double = 0
     var show: Show?
+    var following: Bool?
+    var transferredTo: String?
+
+    func recordName(member: String) throws -> String {
+        if let episode {
+            return CloudEntry.name(member: member, episode: episode.id, bookmark: bookmark != nil)
+        }
+        guard member == CloudEntry.guest, following != nil, let show else { throw LibraryError.unavailable }
+        return CloudEntry.name(member: member + "/follow", episode: show.id, bookmark: false)
+    }
+
+    var canTransfer: Bool {
+        transferredTo == nil && (bookmark == true || following == true || playback != nil)
+    }
 }
 
 struct LibraryRevision: Codable, Equatable {
@@ -36,13 +50,13 @@ struct LibraryRegister: Codable, Equatable {
         }
     }
 
-    mutating func write(_ action: LibraryAction, device: String) {
+    mutating func write(_ action: LibraryAction, device: String, time: Double = Date().timeIntervalSince1970) {
         var clock: [String: Int] = [:]
         for revision in frontier {
             clock.merge(revision.clock, uniquingKeysWith: max)
         }
         clock[device, default: 0] += 1
-        frontier = [LibraryRevision(id: UUID().uuidString, time: Date().timeIntervalSince1970, clock: clock, action: action)]
+        frontier = [LibraryRevision(id: UUID().uuidString, time: time, clock: clock, action: action)]
     }
 
     mutating func merge(_ incoming: Self) {
@@ -54,6 +68,7 @@ struct LibraryRegister: Codable, Equatable {
 }
 
 struct CloudEntry: Codable {
+    static let guest = "guest" // Studio member IDs are Telegram identifiers.
     let member: String
     var value: LibraryRegister
     var dirty: Bool
@@ -65,6 +80,23 @@ struct CloudEntry: Codable {
     var studioMark: StudioMark?
 
     let name: String
+
+    // Older apps skip an empty frontier. They can keep syncing the same zone
+    // without attempting to decode show follows as episode actions.
+    private struct GuestPayload: Codable {
+        var frontier: [LibraryRevision] = []
+        let guest: LibraryRegister
+    }
+
+    func encodedRegister() throws -> Data {
+        if member == Self.guest { return try JSONEncoder().encode(GuestPayload(guest: value)) }
+        return try JSONEncoder().encode(value)
+    }
+
+    static func decodeRegister(_ data: Data, member: String) throws -> LibraryRegister {
+        if member == guest { return try JSONDecoder().decode(GuestPayload.self, from: data).guest }
+        return try JSONDecoder().decode(LibraryRegister.self, from: data)
+    }
 
     static func name(member: String, episode: String, bookmark: Bool) -> String {
         let key = [member, bookmark ? "bookmark" : "progress", episode]
@@ -170,25 +202,48 @@ final class CloudStore {
         try rows(type, "SELECT value FROM items WHERE scope=?", [scope])
     }
 
-    func write(_ action: LibraryAction, member: String, scope: String) throws -> CloudEntry {
-        let key = CloudEntry.name(member: member, episode: action.episode.id, bookmark: action.bookmark != nil)
+    func write(_ action: LibraryAction, member: String, scope: String, time: Double = Date().timeIntervalSince1970) throws -> CloudEntry {
+        let key = try action.recordName(member: member)
         var entry = try get(CloudEntry.self, scope, key) ?? CloudEntry(member: member, value: LibraryRegister(), dirty: true, name: key)
         var writer = device
         if scope == "entries/local", let branch = try get(String.self, "localStorage", member) {
             writer += "/" + branch
         }
         var metadata = action
-        metadata.episode = action.episode.offlineMetadata
-        metadata.episode.description = nil
+        metadata.episode = action.episode?.offlineMetadata
+        metadata.episode?.description = nil
         metadata.show = action.show.map { Show(id: $0.id, name: $0.name, artwork: $0.artwork) }
         let previous = entry.value.winner?.action.playback
-        entry.value.write(metadata, device: writer)
+        entry.value.write(metadata, device: writer, time: time)
         if let mode = action.playback, mode != .position || previous == .finished, let revision = entry.value.winner {
             entry.studioMark = CloudEntry.StudioMark(revision: revision.id, played: mode == .finished)
         }
         entry.dirty = true
         try put(entry, scope, key)
         return entry
+    }
+
+    func transferGuestEntry(_ entry: CloudEntry, from guestScope: String, to member: String, scope: String) throws
+        -> (imported: CloudEntry?, receipt: CloudEntry)? {
+        try transaction {
+            guard entry.member == CloudEntry.guest, member != CloudEntry.guest,
+                  let revision = entry.value.winner, revision.action.canTransfer,
+                  try get(CloudEntry.self, "entries/" + guestScope, entry.name)?.value.winner?.id == revision.id else { return nil }
+            let action = revision.action
+            var imported: CloudEntry?
+            if action.following == nil {
+                let key = try action.recordName(member: member)
+                let current = try get(CloudEntry.self, "entries/" + scope, key)?.value.winner
+                let shouldImport = action.bookmark == true ? current?.action.bookmark != true : (current?.time ?? -.infinity) < revision.time
+                if shouldImport {
+                    imported = try write(action, member: member, scope: "entries/" + scope, time: revision.time)
+                }
+            }
+            var consumed = action
+            consumed.transferredTo = member
+            let receipt = try write(consumed, member: CloudEntry.guest, scope: "entries/" + guestScope)
+            return (imported, receipt)
+        }
     }
 
     struct Cleanup: Codable {
