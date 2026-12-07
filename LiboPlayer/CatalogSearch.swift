@@ -49,12 +49,18 @@ struct CatalogSearchField: View {
         HStack(spacing: 0) {
             CatalogSearchBar(text: $text, prompt: prompt, edge: edge, pinned: pinned, focusOnAppearance: text.isEmpty)
             Button(action: close) {
-                Label("Close search", systemImage: "xmark")
+                let icon = Label("Close search", systemImage: "xmark")
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(.blue)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+                if #available(iOS 26, *) {
+                    icon.glassEffect(.regular.interactive(), in: Capsule())
+                } else {
+                    icon.background(.regularMaterial, in: Capsule())
+                }
             }
+            .buttonStyle(.plain)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

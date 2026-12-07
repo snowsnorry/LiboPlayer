@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct AccountDialogButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let secondary = configuration.role == .cancel
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(secondary ? Color.black : Color.white)
+            .background(secondary ? Color(white: 0.92) : Color(red: 0.02, green: 0.35, blue: 0.76), in: Capsule())
+            .brightness(configuration.isPressed ? -0.08 : 0)
+    }
+}
+
 struct PanelCloseButton: View {
     let close: () -> Void
 

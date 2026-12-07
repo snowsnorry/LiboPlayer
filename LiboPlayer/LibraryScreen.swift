@@ -70,6 +70,37 @@ private extension View {
     }
 }
 
+private struct GuestLibraryOffer: View {
+    let name: String?
+    let transfer: () -> Void
+    let later: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Text("Add guest library to your account?")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if let name { Text(verbatim: name).font(.headline) }
+                Text("Add saved episodes, followed shows, listening history and downloads.")
+                Button("Add to Account", action: transfer)
+                    .padding(.top, 8)
+                Button("Later", role: .cancel, action: later)
+            }
+            .font(.body)
+            .buttonStyle(AccountDialogButtonStyle())
+            .multilineTextAlignment(.center)
+            .padding(24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(uiColor: .systemBackground))
+    }
+}
+
 struct LibraryScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
@@ -129,17 +160,18 @@ struct LibraryScreen: View {
                     showingProfile = false
                 }
             }
-            .alert("Add guest library to your account?", isPresented: guestOfferPresented, presenting: guestOfferSession) { session in
-                Button("Add to Account") {
-                    Task {
-                        guard library.currentCredential?.sessionID == session else { return }
-                        await library.importGuestLibrary()
-                    }
+            .sheet(isPresented: guestOfferPresented) {
+                if let session = guestOfferSession {
+                    GuestLibraryOffer(name: library.profile?.name, transfer: {
+                        guestOfferSession = nil
+                        Task {
+                            guard library.currentCredential?.sessionID == session else { return }
+                            await library.importGuestLibrary()
+                        }
+                    }, later: {
+                        guestOfferSession = nil
+                    })
                 }
-                Button("Later", role: .cancel) {}
-            } message: { _ in
-                if let name = library.profile?.name { Text(verbatim: name) }
-                Text("Add saved episodes, followed shows, listening history and downloads.")
             }
             .signInDialog(isPresented: $login, onDismiss: {
                 guestOfferSession = completedLoginSession

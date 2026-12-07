@@ -20,14 +20,17 @@ struct SignInPage: View {
             if UIDevice.current.userInterfaceIdiom == .pad {
                 padDialog
             } else {
-                AccountPanel(expanded: showingTelegram, closeDisabled: saving, close: close) {
-                    explanation
-                    loginView
+                AccountPanel(expanded: showingTelegram && errorMessage == nil, closeDisabled: saving, close: close) {
+                    if let errorMessage {
+                        ScrollView {
+                            retryPrompt(errorMessage)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    } else {
+                        explanation
+                        loginView
+                    }
                 }
-                .alert("Libo/Libo", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                    Button("Try Again", action: retry)
-                    Button("Cancel", role: .cancel, action: close)
-                } message: { Text(errorMessage ?? "") }
             }
         }
         .onAppear { openingIdentity = library.identityGeneration }
@@ -46,9 +49,7 @@ struct SignInPage: View {
                     AccountPanelHeader(title: expanded ? "Telegram" : "Sign in to Libo/Libo",
                                        closeDisabled: saving, close: close)
                     if let errorMessage {
-                        Text(errorMessage).foregroundStyle(.secondary)
-                        Button("Try Again", action: retry).buttonStyle(.borderedProminent)
-                            .frame(maxWidth: .infinity, minHeight: 54)
+                        retryPrompt(errorMessage)
                     } else {
                         explanation
                         loginView
@@ -68,6 +69,15 @@ struct SignInPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .presentationBackground(.clear)
+    }
+
+    private func retryPrompt(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message).foregroundStyle(.secondary)
+            Button("Try Again", action: retry)
+            Button("Cancel", role: .cancel, action: close)
+        }
+        .buttonStyle(AccountDialogButtonStyle())
     }
 
     @ViewBuilder private var explanation: some View {
@@ -214,8 +224,10 @@ private final class LoginController: UIViewController, WKUIDelegate, WKNavigatio
             return Promise.reject(error);
         });
 
+        const findWidget = () => document.querySelector('iframe[id^="telegram-login-"][src^="https://oauth.telegram.org/embed/"]');
         const box = document.createElement('div');
         box.id = 'libo-player-login';
+        document.body.append(box);
         const style = document.createElement('style');
         style.textContent = `
             html, body { background: transparent !important; overflow: hidden !important; }
@@ -224,17 +236,24 @@ private final class LoginController: UIViewController, WKUIDelegate, WKNavigatio
             #libo-player-login { position: fixed; inset: 0; display: grid; place-items: center; }
         `;
         document.head.append(style);
-        document.body.append(box);
-        await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(Error('Widget unavailable')), 15000);
-            box.addEventListener('load', event => {
-                const frame = event.target;
-                if (frame instanceof HTMLIFrameElement && new URL(frame.src).origin === 'https://oauth.telegram.org') {
-                    clearTimeout(timer);
-                    resolve();
-                }
-            }, true);
+        const existing = findWidget();
+        if (existing) {
+            // Moving the original element retains the studio widget's authentication handlers.
+            if (box.moveBefore) box.moveBefore(existing, null);
+            else box.append(existing);
+        } else {
             window.renderTelegramWidget(box.id, 'onTgWebAuth');
+        }
+        await new Promise((resolve, reject) => {
+            const deadline = performance.now() + 15000;
+            function check() {
+                const frame = box.querySelector('iframe');
+                // The Telegram script sets this flag on a ready message from this specific frame.
+                if (frame?._ready) resolve();
+                else if (performance.now() >= deadline) reject(Error('Widget unavailable'));
+                else setTimeout(check, 100);
+            }
+            check();
         });
         return null;
         """
