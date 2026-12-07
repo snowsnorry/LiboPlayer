@@ -341,13 +341,16 @@ struct EpisodeMenuActions: View {
 private struct EpisodePlayedButton: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let episode: Episode
 
     var body: some View {
         let played = player.isFinished(episode)
         let title: LocalizedStringKey = played ? "Mark as Unplayed" : "Mark as Played"
         Button(title, systemImage: played ? "arrow.counterclockwise" : "checkmark") {
-            Task { await player.mark(episode, played: !played) }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                player.mark(episode, played: !played)
+            }
         }
         .disabled(library.busy || library.updatingPlayed.contains(episode.id))
     }

@@ -218,7 +218,7 @@ final class PodcastPlayer {
         return history.isFinished(episode.id, serverPlayed: library.wasPlayed(episode))
     }
 
-    func mark(_ episode: Episode, played: Bool) async {
+    func mark(_ episode: Episode, played: Bool) {
         guard owner == libraryOwner else { return }
         publishProgress(played ? .finished : .reset, episode)
         if played {

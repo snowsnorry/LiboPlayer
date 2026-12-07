@@ -93,7 +93,8 @@ struct WatchEpisodeActions: View {
             let played = player.isFinished(episode)
             let playedAction: LocalizedStringKey = played ? "Mark as Unplayed" : "Mark as Played"
             Button(playedAction, systemImage: played ? "arrow.counterclockwise" : "checkmark.circle") {
-                Task { await player.mark(episode, played: !played); dismiss() }
+                player.mark(episode, played: !played)
+                dismiss()
             }
             let saved = library.isSaved(episode.id)
             let saveAction: LocalizedStringKey = saved ? "Unsave" : "Save"
