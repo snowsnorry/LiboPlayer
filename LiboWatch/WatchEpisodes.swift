@@ -16,6 +16,7 @@ struct WatchEpisodeRows: View {
     let source: QueueSource
     var body: some View {
         ForEach(episodes) { episode in WatchEpisodeRow(episode: episode, source: source) }
+            .modifier(EpisodeListAnimation(ids: episodes.map(\.id)))
     }
 }
 

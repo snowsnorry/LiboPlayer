@@ -84,7 +84,9 @@ struct HomePage: View {
         return List {
             ForEach(episodes) { row($0, in: episodes) }
             itemStatus(section)
-        }.listStyle(.plain)
+        }
+        .listStyle(.plain)
+        .modifier(EpisodeListAnimation(ids: episodes.map(\.id)))
     }
 
     private func row(_ episode: Episode, in rows: [Episode]) -> some View {

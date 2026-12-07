@@ -30,6 +30,7 @@ struct PlayerQueueList: View {
             }
         }
         .listStyle(.plain)
+        .modifier(EpisodeListAnimation(ids: [manual.map(\.id), upcoming.map(\.id)]))
         .textCase(nil)
         .overlay {
             if manual.isEmpty && upcoming.isEmpty {

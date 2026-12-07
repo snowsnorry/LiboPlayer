@@ -36,12 +36,13 @@ struct EpisodeList: View {
             }
             if episodes.isEmpty, show != nil {
                 ContentUnavailableView("No Episodes Yet", systemImage: "waveform")
-            } else if results.isEmpty {
+            } else if results.isEmpty, !episodes.isEmpty {
                 ContentUnavailableView("No Matching Episodes", systemImage: "magnifyingglass",
                                        description: Text("Try another title or listening status."))
             }
         }
         .listStyle(.plain)
+        .modifier(EpisodeListAnimation(ids: results.map(\.id)))
         .onChange(of: seasonNumbers, initial: true) {
             if show != nil && seasonNumbers.count < 2 { query.season = nil }
             else if case .numbered(let n) = query.season, !seasonNumbers.contains(n) { query.season = nil }
@@ -341,16 +342,13 @@ struct EpisodeMenuActions: View {
 private struct EpisodePlayedButton: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let episode: Episode
 
     var body: some View {
         let played = player.isFinished(episode)
         let title: LocalizedStringKey = played ? "Mark as Unplayed" : "Mark as Played"
         Button(title, systemImage: played ? "arrow.counterclockwise" : "checkmark") {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                player.mark(episode, played: !played)
-            }
+            player.mark(episode, played: !played)
         }
         .disabled(library.busy || library.updatingPlayed.contains(episode.id))
     }

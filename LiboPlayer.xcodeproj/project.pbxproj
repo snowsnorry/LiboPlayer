@@ -25,6 +25,7 @@
 		200000000000000000000E01 /* LiboPlayer/CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F01 /* LiboPlayer/CloudStore.swift */; };
 		200000000000000000000E02 /* LiboPlayer/CloudCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */; };
 		200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */; };
+		200000000000000000000E04 /* LiboPlayer/EpisodeListAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000F04 /* LiboPlayer/EpisodeListAnimation.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 		200000000000000000000F01 /* LiboPlayer/CloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudStore.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000F02 /* LiboPlayer/CloudCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/CloudCoordinator.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/AppLocalization.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000F04 /* LiboPlayer/EpisodeListAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiboPlayer/EpisodeListAnimation.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -125,6 +127,7 @@
 				200000000000000000000067 /* LiboPlayer/Episode.swift */,
 				200000000000000000000068 /* LiboPlayer/StudioPayload.swift */,
 				200000000000000000000F03 /* LiboPlayer/AppLocalization.swift */,
+				200000000000000000000F04 /* LiboPlayer/EpisodeListAnimation.swift */,
 				20000000000000000000006F /* LiboPlayer/StudioDescription.swift */,
 				200000000000000000000069 /* LiboPlayer/StudioSession.swift */,
 				20000000000000000000006A /* LiboPlayer/StudioCredential.swift */,
@@ -251,6 +254,7 @@
 				2000000000000000000000CB /* LiboPlayer/Episode.swift in Sources */,
 				2000000000000000000000CC /* LiboPlayer/StudioPayload.swift in Sources */,
 				200000000000000000000E03 /* LiboPlayer/AppLocalization.swift in Sources */,
+				200000000000000000000E04 /* LiboPlayer/EpisodeListAnimation.swift in Sources */,
 				2000000000000000000000D3 /* LiboPlayer/StudioDescription.swift in Sources */,
 				2000000000000000000000CD /* LiboPlayer/StudioSession.swift in Sources */,
 				2000000000000000000000CE /* LiboPlayer/StudioCredential.swift in Sources */,

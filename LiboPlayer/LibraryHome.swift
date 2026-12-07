@@ -211,6 +211,7 @@ struct LibraryHome<ProfileButton: View>: View {
         let results = displayedQuery.results(in: library.feed, isFinished: player.isFinished)
         ScrollViewReader { proxy in
             let list = feedList(results)
+                .modifier(EpisodeListAnimation(ids: results.map(\.id)))
                 .listStyle(.plain)
                 .listSectionSpacing(0)
                 .scrollDismissesKeyboard(.interactively)
@@ -503,19 +504,20 @@ struct CollectionEpisodes: View {
     var body: some View {
         let saved = section == .saved
         let rows = saved ? library.savedEpisodes : library.collection.downloaded
-        Group {
-            if rows.isEmpty {
-                if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
-                else { ContentUnavailableView("No Downloaded Episodes", systemImage: "arrow.down.circle") }
-            } else {
-                EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: $search, openShow: openShow, openDetails: openDetails)
-                    .toolbar {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            EpisodeSearchActions(search: $search, filter: $query.filter)
-                        }
-                    }
+        EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: $search, openShow: openShow, openDetails: openDetails)
+            .overlay {
+                if rows.isEmpty {
+                    if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
+                    else { ContentUnavailableView("No Downloaded Episodes", systemImage: "arrow.down.circle") }
+                }
             }
-        }
-        .task(id: library.ready) { if saved { await library.checkSavedAvailability() } }
+            .toolbar {
+                if !rows.isEmpty {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        EpisodeSearchActions(search: $search, filter: $query.filter)
+                    }
+                }
+            }
+            .task(id: library.ready) { if saved { await library.checkSavedAvailability() } }
     }
 }

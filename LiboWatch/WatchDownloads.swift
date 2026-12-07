@@ -143,12 +143,14 @@ struct WatchDownloaded: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(WatchDownloads.self) private var downloads
     var body: some View {
+        let pending = downloads.requests.filter { library.collection.localURL($0.id) == nil }
         List {
             WatchEpisodeRows(episodes: library.collection.downloaded, source: .downloaded)
-            ForEach(downloads.requests.filter { library.collection.localURL($0.id) == nil }) { request in
+            ForEach(pending) { request in
                 WatchEpisodeRow(episode: request.episode, source: .downloaded, fallbackShow: request.show)
             }
         }
+        .modifier(EpisodeListAnimation(ids: pending.map(\.id)))
         .overlay {
             if library.collection.downloaded.isEmpty && downloads.requests.isEmpty {
                 ContentUnavailableView {
