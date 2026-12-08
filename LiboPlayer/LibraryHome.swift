@@ -370,7 +370,7 @@ struct LibraryHome: View {
         if !search.isPresented {
             CatalogSearchButton(prompt: "Search episode titles") { search.open() }
         }
-        EpisodeFilterMenu(filter: $query.filter)
+        EpisodeFilterMenu(filter: $query.filter, inListHeader: true)
     }
 
     @ViewBuilder private var feedStatus: some View {

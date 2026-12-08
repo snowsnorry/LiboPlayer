@@ -156,6 +156,7 @@ struct EpisodeSearchActions: View {
 
 struct EpisodeFilterMenu: View {
     @Binding var filter: EpisodeQuery.Filter
+    var inListHeader = false
 
     var body: some View {
         Menu {
@@ -166,18 +167,29 @@ struct EpisodeFilterMenu: View {
             }
             .pickerStyle(.inline)
         } label: {
-            let active = filter != .all
-            Label("Filter episodes", systemImage: active
-                  ? "line.3.horizontal.decrease.circle.fill"
-                  : "line.3.horizontal.decrease.circle")
-                .labelStyle(.iconOnly)
-                .environment(\.symbolVariants, .none)
-                .font(.title2)
-                .foregroundStyle(.blue)
-                .frame(minWidth: 44, minHeight: 44)
+            icon.opacity(inListHeader ? 0 : 1)
                 .contentShape(.rect)
         }
+        // A pinned List header can keep the menu's source label hidden after dismissal.
+        // Draw the glyph outside that transition while the native menu handles taps.
+        .overlay {
+            if inListHeader {
+                icon.allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel("Filter episodes")
         .accessibilityValue(Text(filter.title))
+    }
+
+    private var icon: some View {
+        Label("Filter episodes", systemImage: filter == .all
+              ? "line.3.horizontal.decrease.circle"
+              : "line.3.horizontal.decrease.circle.fill")
+            .labelStyle(.iconOnly)
+            .environment(\.symbolVariants, .none)
+            .font(.title2)
+            .foregroundStyle(.blue)
+            .frame(minWidth: 44, minHeight: 44)
     }
 }
 
