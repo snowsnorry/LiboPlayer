@@ -154,7 +154,8 @@ struct LibraryHome: View {
     let header: TabHeader
     @Binding var query: EpisodeQuery
     @State private var searchEdge = LibrarySearchEdge()
-    @State private var searchBarHeight: CGFloat = 52
+    // Reserve space only after measuring the field so the section header resizes once.
+    @State private var searchBarHeight: CGFloat = 0
     @State private var search = CatalogSearchSession()
     @State private var linksHeight: CGFloat = 0
     @State private var headerPinned = false
@@ -185,7 +186,6 @@ struct LibraryHome: View {
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await library.refresh() }
                 .anchoredSearchField(isPresented: search.isPresented, height: $searchBarHeight) { searchField }
-                .modifier(CatalogSearchPresentation(isPresented: search.isPresented))
                 .onChange(of: displayedQuery, initial: true) { previous, current in
                     search.update(text: current.title, changed: previous != current)
                     if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
@@ -234,7 +234,7 @@ struct LibraryHome: View {
                 if isPad {
                     feedHeader
                 } else if #available(iOS 26, *) {
-                    feedHeader.listRowInsets([.top, .trailing], 0)
+                    feedHeader.listRowInsets([.top, .horizontal], 0)
                 } else {
                     feedHeader.listRowInsets(EdgeInsets())
                 }
@@ -269,6 +269,7 @@ struct LibraryHome: View {
     private var searchField: some View {
         CatalogSearchField(text: $query.title, prompt: "Search episode titles", edge: searchEdge, pinned: headerPinned) {
             search.close(text: &query.title)
+            searchBarHeight = 0
         }
     }
 

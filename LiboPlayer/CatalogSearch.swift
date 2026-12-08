@@ -72,6 +72,7 @@ extension View {
                                 .transition(CatalogSearchPresentation.transition)
                         }
                     }
+                    .modifier(CatalogSearchPresentation(isPresented: isPresented))
                     .frame(width: bounds.width)
                     .offset(x: bounds.minX, y: bounds.minY)
                 }
