@@ -35,7 +35,7 @@ struct HomePage: View {
         LazyVStack(alignment: .leading, spacing: 24) {
             episodeShelf(.listening)
             ForEach(home.selections) { selection in
-                episodeShelf(.selection(selection.id), count: selection.episodeIDs.count)
+                episodeShelf(.selection(selection.id), selection: selection)
             }
             episodeShelf(.editors)
             if !home.investigations.isEmpty {
@@ -91,7 +91,9 @@ struct HomePage: View {
         let episodes = rows(for: section)
         return List {
             ForEach(episodes) { row($0, in: episodes) }
-            itemStatus(section)
+            if case .selection(let id) = section, let selection = home.selections.first(where: { $0.id == id }) {
+                itemStatus(selection, inShelf: false)
+            }
         }
         .listStyle(.plain)
         .modifier(EpisodeListAnimation(ids: episodes.map(\.id)))
@@ -107,20 +109,35 @@ struct HomePage: View {
         navigate(.episode(episode, .home, context: .orderedResults(rows.map(\.offlineMetadata))))
     }
 
-    @ViewBuilder private func itemStatus(_ section: HomeSection) -> some View {
-        if case .selection(let id) = section, let selection = home.selections.first(where: { $0.id == id }) {
-            if selection.episodeIDs.contains(where: library.missingHomeItems.contains) {
-                Button("Retry Loading Episodes") { Task { await library.loadHomeItems(history: player.history) } }
-                    .padding(.horizontal)
-            } else if selection.episodeIDs.contains(where: { library.homeItems[$0] == nil }) {
-                ProgressView().padding(.horizontal)
+    @ViewBuilder private func itemStatus(_ selection: StudioHome.Selection, inShelf: Bool) -> some View {
+        let needsRetry = selection.episodeIDs.contains(where: library.missingHomeItems.contains)
+        if needsRetry || selection.episodeIDs.contains(where: { library.homeItems[$0] == nil }) {
+            let status = Group {
+                if needsRetry {
+                    Button("Retry Loading Episodes") { Task { await library.loadHomeItems(history: player.history) } }
+                } else { ProgressView() }
+            }
+            if inShelf {
+                // Match a loaded card so resolving a selection cannot move the links below it.
+                VStack(spacing: 5) {
+                    status.frame(width: cardWidth, height: cardWidth)
+                    episodeTitle(" ", reservesSpace: true).hidden()
+                }
+            } else {
+                status.padding(.horizontal)
             }
         }
     }
 
-    @ViewBuilder private func episodeShelf(_ section: HomeSection, count: Int? = nil) -> some View {
+    private func episodeTitle(_ title: String, reservesSpace: Bool) -> some View {
+        Text(title).font(.subheadline.weight(.semibold))
+            .lineLimit(2, reservesSpace: reservesSpace)
+            .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder private func episodeShelf(_ section: HomeSection, selection: StudioHome.Selection? = nil) -> some View {
         let episodes = rows(for: section)
-        let total = count ?? episodes.count
+        let total = selection?.episodeIDs.count ?? episodes.count
         if total > 0 {
             shelf(section, count: total) {
                 rail {
@@ -147,13 +164,12 @@ struct HomePage: View {
                                     .tint(.purple)
                             }
                             Button { details(episode, episodes) } label: {
-                                Text(episode.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                                    .multilineTextAlignment(.leading)
+                                episodeTitle(episode.name, reservesSpace: selection != nil)
                             }
                         }.frame(width: cardWidth)
                     }
+                    if let selection { itemStatus(selection, inShelf: true) }
                 }
-                itemStatus(section)
             }
         }
     }
