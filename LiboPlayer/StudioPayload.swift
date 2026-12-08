@@ -1,15 +1,7 @@
 import Foundation
 
-enum HomeSection: Codable, Hashable {
+enum HomeSection: Hashable {
     case listening, selection(String), editors, investigations, investigation(String), weekly, top, allShows
-
-    func exists(in home: StudioHome) -> Bool {
-        switch self {
-        case .selection(let id): home.selections.contains { $0.id == id }
-        case .investigation(let id): home.investigations.contains { $0.id == id }
-        default: true
-        }
-    }
 
     func title(in home: StudioHome) -> String {
         switch self {

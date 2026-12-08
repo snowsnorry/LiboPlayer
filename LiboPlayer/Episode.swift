@@ -150,9 +150,9 @@ struct ListeningHistory: Codable {
     }
 }
 
-struct EpisodeQuery: Codable, Hashable {
-    enum Filter: String, Codable, CaseIterable { case all, unplayed, played }
-    enum Season: Codable, Hashable { case numbered(Int), other, latest }
+struct EpisodeQuery: Hashable {
+    enum Filter: CaseIterable, Hashable { case all, unplayed, played }
+    enum Season: Hashable { case numbered(Int), other, latest }
     var season: Season? = nil
     var title = ""
     var filter = Filter.all

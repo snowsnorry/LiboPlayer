@@ -160,7 +160,7 @@ private struct LibrarySearchSlot: UIViewRepresentable {
     func updateUIView(_ marker: Marker, context: Context) {}
 }
 
-enum LibrarySection: String, CaseIterable, Codable {
+enum LibrarySection: String, CaseIterable {
     case following, saved, downloaded
 
     var title: LocalizedStringResource {

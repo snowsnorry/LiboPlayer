@@ -1,8 +1,8 @@
 import Foundation
 
-enum EpisodeListContext: Codable, Hashable {
+enum EpisodeListContext: Hashable {
     case catalog(EpisodeQuery)
-    case searchResults([Episode]) // Previously saved search screens
+    case searchResults([Episode])
     case orderedResults([Episode])
 }
 

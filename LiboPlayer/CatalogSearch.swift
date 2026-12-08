@@ -12,7 +12,6 @@ struct CatalogSearchSession {
     }
 
     mutating func update(text: String, changed queryChanged: Bool) {
-        // Navigation restoration can supply a query before the user opens search.
         if !text.isEmpty { isPresented = true }
         if isPresented && queryChanged { changed = true }
     }
