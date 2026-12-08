@@ -73,6 +73,33 @@ final class LibrarySearchEdge {
     }
 
     private weak var installedEffect: (any UIInteraction)?
+    private var resizeAnchor: (offset: CGFloat, targetHeight: CGFloat)?
+
+    func beginResizing(to height: CGFloat, preserveOffset: Bool) {
+        resizeAnchor = nil
+        guard preserveOffset, let scrollView, scrollView.contentOffset.y > -scrollView.adjustedContentInset.top else { return }
+        resizeAnchor = (scrollView.contentOffset.y, height)
+    }
+
+    func releaseScrollOffset() { resizeAnchor = nil }
+
+    func didLayoutSlot(_ slot: UIView) {
+        guard resizeAnchor != nil else { return }
+        // List adjusts its scroll offset after laying out a self-sizing pinned header.
+        DispatchQueue.main.async { [weak self, weak slot] in
+            guard let self, let anchor = resizeAnchor, let scrollView, let slot, slot.window != nil else { return }
+            if scrollView.isTracking || scrollView.isDecelerating {
+                releaseScrollOffset()
+                return
+            }
+            let bottom = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
+            let y = max(-scrollView.adjustedContentInset.top, min(anchor.offset, bottom))
+            if scrollView.contentOffset.y != y { scrollView.contentOffset.y = y }
+            if abs(slot.bounds.height - anchor.targetHeight) < 0.5 / slot.traitCollection.displayScale {
+                releaseScrollOffset()
+            }
+        }
+    }
 
     @available(iOS 26, *)
     private var interaction: UIScrollEdgeElementContainerInteraction? {
@@ -103,6 +130,11 @@ private struct LibrarySearchSlot: UIViewRepresentable {
 
     final class Marker: UIView {
         weak var edge: LibrarySearchEdge?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            edge?.didLayoutSlot(self)
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -148,13 +180,31 @@ enum LibrarySection: String, CaseIterable, Codable {
     }
 }
 
+private struct LibrarySearchSpace: View, Animatable {
+    var height: CGFloat
+    let edge: LibrarySearchEdge
+
+    var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    var body: some View {
+        // Give List each intermediate height so it lays out the episode rows on every frame.
+        Color.clear
+            .frame(height: height)
+            .background { LibrarySearchSlot(edge: edge) }
+            .animation(nil, value: height)
+    }
+}
+
 struct LibraryHome: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let header: TabHeader
     @Binding var query: EpisodeQuery
     @State private var searchEdge = LibrarySearchEdge()
-    // Reserve space only after measuring the field so the section header resizes once.
     @State private var searchBarHeight: CGFloat = 0
     @State private var search = CatalogSearchSession()
     @State private var linksHeight: CGFloat = 0
@@ -185,8 +235,11 @@ struct LibraryHome: View {
                 .listSectionSpacing(0)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await library.refresh() }
-                .anchoredSearchField(isPresented: search.isPresented, height: $searchBarHeight) { searchField }
+                .anchoredSearchField(isPresented: search.isPresented, onHeightChange: { height in
+                    if search.isPresented { resizeSearchSpace(to: height) }
+                }) { searchField }
                 .onChange(of: displayedQuery, initial: true) { previous, current in
+                    if previous != current { searchEdge.releaseScrollOffset() }
                     search.update(text: current.title, changed: previous != current)
                     if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
                         proxy.scrollTo(first.id, anchor: .top)
@@ -250,9 +303,8 @@ struct LibraryHome: View {
                 .padding(.leading, isPad ? 24 : 16)
                 .padding(.trailing, controlsTrailingInset)
             if hasEpisodes {
-                Color.clear
-                    .frame(height: search.isPresented ? searchBarHeight : 0)
-                    .background { LibrarySearchSlot(edge: searchEdge) }
+                LibrarySearchSpace(height: searchBarHeight, edge: searchEdge)
+                    .animation(reduceMotion ? nil : CatalogSearchPresentation.animation, value: searchBarHeight)
                     .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
                     .padding(.leading, 8)
                     .padding(.trailing, controlsTrailingInset)
@@ -269,8 +321,14 @@ struct LibraryHome: View {
     private var searchField: some View {
         CatalogSearchField(text: $query.title, prompt: "Search episode titles", edge: searchEdge, pinned: headerPinned) {
             search.close(text: &query.title)
-            searchBarHeight = 0
+            resizeSearchSpace(to: 0)
         }
+    }
+
+    private func resizeSearchSpace(to height: CGFloat) {
+        guard height != searchBarHeight else { return }
+        searchEdge.beginResizing(to: height, preserveOffset: !search.returnToTop)
+        searchBarHeight = height
     }
 
     @ViewBuilder private var introduction: some View {

@@ -50,16 +50,17 @@ struct CatalogSearchPresentation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isPresented: Bool
 
+    static let animation = Animation.easeInOut(duration: 0.22)
     static var transition: AnyTransition { .opacity.combined(with: .offset(y: -8)) }
 
     func body(content: Content) -> some View {
-        content.animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: isPresented)
+        content.animation(reduceMotion ? nil : Self.animation, value: isPresented)
     }
 }
 
 extension View {
     // A single field outside recycled list headers keeps its keyboard and selection.
-    func anchoredSearchField<Field: View>(isPresented: Bool, height: Binding<CGFloat>,
+    func anchoredSearchField<Field: View>(isPresented: Bool, onHeightChange: @escaping (CGFloat) -> Void,
                                           @ViewBuilder field: @escaping () -> Field) -> some View {
         overlayPreferenceValue(SearchBarBounds.self) { anchor in
             GeometryReader { geometry in
@@ -68,7 +69,7 @@ extension View {
                     ZStack(alignment: .topLeading) {
                         if isPresented {
                             field()
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
                                 .transition(CatalogSearchPresentation.transition)
                         }
                     }
