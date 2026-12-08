@@ -46,18 +46,34 @@ struct SearchBarBounds: PreferenceKey {
     }
 }
 
+struct CatalogSearchPresentation: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isPresented: Bool
+
+    static var transition: AnyTransition { .opacity.combined(with: .offset(y: -8)) }
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: isPresented)
+    }
+}
+
 extension View {
     // A single field outside recycled list headers keeps its keyboard and selection.
-    func anchoredSearchField<Field: View>(height: Binding<CGFloat>,
+    func anchoredSearchField<Field: View>(isPresented: Bool, height: Binding<CGFloat>,
                                           @ViewBuilder field: @escaping () -> Field) -> some View {
         overlayPreferenceValue(SearchBarBounds.self) { anchor in
             GeometryReader { geometry in
                 if let anchor {
                     let bounds = geometry[anchor]
-                    field()
-                        .frame(width: bounds.width)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
-                        .offset(x: bounds.minX, y: bounds.minY)
+                    ZStack(alignment: .topLeading) {
+                        if isPresented {
+                            field()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
+                                .transition(CatalogSearchPresentation.transition)
+                        }
+                    }
+                    .frame(width: bounds.width)
+                    .offset(x: bounds.minX, y: bounds.minY)
                 }
             }
         }
@@ -87,6 +103,7 @@ struct CatalogSearchField: View {
                 .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
+                .contentShape(.rect)
             if #available(iOS 26, *) {
                 icon.glassEffect(.regular.interactive(), in: Capsule())
             } else {
@@ -114,9 +131,11 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
                     CatalogSearchField(text: $text, prompt: prompt) { search.close(text: &text) }
                         .padding(.leading, 8)
                         .padding(.trailing, 16)
+                        .transition(CatalogSearchPresentation.transition)
                 }
                 content.scrollDismissesKeyboard(.interactively)
             }
+            .modifier(CatalogSearchPresentation(isPresented: search.isPresented))
             .onChange(of: query, initial: true) { old, new in
                 search.update(text: text, changed: old != new)
             }

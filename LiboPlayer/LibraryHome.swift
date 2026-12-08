@@ -184,7 +184,8 @@ struct LibraryHome: View {
                 .listSectionSpacing(0)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await library.refresh() }
-                .anchoredSearchField(height: $searchBarHeight) { searchField }
+                .anchoredSearchField(isPresented: search.isPresented, height: $searchBarHeight) { searchField }
+                .modifier(CatalogSearchPresentation(isPresented: search.isPresented))
                 .onChange(of: displayedQuery, initial: true) { previous, current in
                     search.update(text: current.title, changed: previous != current)
                     if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
@@ -233,7 +234,7 @@ struct LibraryHome: View {
                 if isPad {
                     feedHeader
                 } else if #available(iOS 26, *) {
-                    feedHeader.listRowInsets(.top, 0)
+                    feedHeader.listRowInsets([.top, .trailing], 0)
                 } else {
                     feedHeader.listRowInsets(EdgeInsets())
                 }
@@ -248,9 +249,9 @@ struct LibraryHome: View {
                 .textCase(nil)
                 .padding(.leading, isPad ? 24 : 16)
                 .padding(.trailing, controlsTrailingInset)
-            if hasEpisodes && search.isPresented {
+            if hasEpisodes {
                 Color.clear
-                    .frame(height: searchBarHeight)
+                    .frame(height: search.isPresented ? searchBarHeight : 0)
                     .background { LibrarySearchSlot(edge: searchEdge) }
                     .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
                     .padding(.leading, 8)
