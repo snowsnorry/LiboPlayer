@@ -38,31 +38,62 @@ struct CatalogSearchButton: View {
     }
 }
 
+struct SearchBarBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    // A single field outside recycled list headers keeps its keyboard and selection.
+    func anchoredSearchField<Field: View>(height: Binding<CGFloat>,
+                                          @ViewBuilder field: @escaping () -> Field) -> some View {
+        overlayPreferenceValue(SearchBarBounds.self) { anchor in
+            GeometryReader { geometry in
+                if let anchor {
+                    let bounds = geometry[anchor]
+                    field()
+                        .frame(width: bounds.width)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
+                        .offset(x: bounds.minX, y: bounds.minY)
+                }
+            }
+        }
+    }
+}
+
 struct CatalogSearchField: View {
     @Binding var text: String
     let prompt: LocalizedStringResource
     var edge: LibrarySearchEdge? = nil
     var pinned = false
+    var isActive: Binding<Bool> = .constant(true)
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            CatalogSearchBar(text: $text, prompt: prompt, edge: edge, pinned: pinned, focusOnAppearance: text.isEmpty)
-            Button(action: close) {
-                let icon = Label("Close search", systemImage: "xmark")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                if #available(iOS 26, *) {
-                    icon.glassEffect(.regular.interactive(), in: Capsule())
-                } else {
-                    icon.background(.regularMaterial, in: Capsule())
-                }
-            }
-            .buttonStyle(.plain)
+            CatalogSearchBar(text: $text, prompt: prompt, edge: edge, pinned: pinned, isActive: isActive)
+            if isActive.wrappedValue { closeButton }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            let icon = Label("Close search", systemImage: "xmark")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+            if #available(iOS 26, *) {
+                icon.glassEffect(.regular.interactive(), in: Capsule())
+            } else {
+                icon.background(.regularMaterial, in: Capsule())
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -111,12 +142,12 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
     }
 }
 
-private struct CatalogSearchBar: UIViewRepresentable {
+struct CatalogSearchBar: UIViewRepresentable {
     @Binding var text: String
     let prompt: LocalizedStringResource
     let edge: LibrarySearchEdge?
     var pinned = false
-    var focusOnAppearance = false
+    @Binding var isActive: Bool
 
     final class SearchBar: UISearchBar {
         var focusOnAppearance = false
@@ -130,11 +161,11 @@ private struct CatalogSearchBar: UIViewRepresentable {
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, isActive: $isActive) }
 
     func makeUIView(context: Context) -> UISearchBar {
         let bar = SearchBar()
-        bar.focusOnAppearance = focusOnAppearance
+        bar.focusOnAppearance = isActive && text.isEmpty
         bar.text = text
         bar.searchBarStyle = .minimal
         bar.enablesReturnKeyAutomatically = false
@@ -145,14 +176,24 @@ private struct CatalogSearchBar: UIViewRepresentable {
     func updateUIView(_ bar: UISearchBar, context: Context) {
         edge?.attach(bar, pinned: pinned)
         context.coordinator.text = $text
+        context.coordinator.isActive = $isActive
         bar.placeholder = AppLocalization.string(prompt)
+        if !isActive && bar.searchTextField.isFirstResponder { bar.resignFirstResponder() }
         if !bar.searchTextField.isFirstResponder, bar.text != text { bar.text = text }
     }
 
     final class Coordinator: NSObject, UISearchBarDelegate {
         var text: Binding<String>
+        var isActive: Binding<Bool>
 
-        init(text: Binding<String>) { self.text = text }
+        init(text: Binding<String>, isActive: Binding<Bool>) {
+            self.text = text
+            self.isActive = isActive
+        }
+
+        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
+            if !isActive.wrappedValue { isActive.wrappedValue = true }
+        }
 
         func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
             text.wrappedValue = searchText

@@ -5,6 +5,7 @@ struct HomePage: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     let section: HomeSection?
+    var tabHeader: TabHeader? = nil
     let navigate: (LibraryRoute) -> Void
     @State private var seasonError: String?
     @State private var retry = 0
@@ -21,33 +22,40 @@ struct HomePage: View {
                 .screenTitle(Text(verbatim: section.title(in: home)), besideBackButtonOnPad: true)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    episodeShelf(.listening)
-                    ForEach(home.selections) { selection in
-                        episodeShelf(.selection(selection.id), count: selection.episodeIDs.count)
-                    }
-                    episodeShelf(.editors)
-                    if !home.investigations.isEmpty {
-                        shelf(.investigations, count: home.investigations.count) {
-                            rail { ForEach(home.investigations) { investigationTile($0).frame(width: cardWidth) } }
-                        }
-                    }
-                    episodeShelf(.weekly)
-                    if !topShows.isEmpty {
-                        shelf(.top, count: topShows.count) {
-                            rail {
-                                ForEach(topShows) { show in
-                                    tile(show.name, artwork: show.artwork) { navigate(.show(show)) }.frame(width: cardWidth)
-                                }
-                            }
-                        }
-                    }
-                    header(.allShows, count: library.shows.count)
+                VStack(spacing: 0) {
+                    tabHeader
+                    shelves
                 }
-                .padding(.vertical, 12)
             }
             .refreshable { await library.refresh() }
         }
+    }
+
+    private var shelves: some View {
+        LazyVStack(alignment: .leading, spacing: 24) {
+            episodeShelf(.listening)
+            ForEach(home.selections) { selection in
+                episodeShelf(.selection(selection.id), count: selection.episodeIDs.count)
+            }
+            episodeShelf(.editors)
+            if !home.investigations.isEmpty {
+                shelf(.investigations, count: home.investigations.count) {
+                    rail { ForEach(home.investigations) { investigationTile($0).frame(width: cardWidth) } }
+                }
+            }
+            episodeShelf(.weekly)
+            if !topShows.isEmpty {
+                shelf(.top, count: topShows.count) {
+                    rail {
+                        ForEach(topShows) { show in
+                            tile(show.name, artwork: show.artwork) { navigate(.show(show)) }.frame(width: cardWidth)
+                        }
+                    }
+                }
+            }
+            header(.allShows, count: library.shows.count)
+        }
+        .padding(.vertical, 12)
     }
 
     @ViewBuilder private func detail(_ section: HomeSection) -> some View {

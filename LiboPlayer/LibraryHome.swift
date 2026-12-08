@@ -11,40 +11,13 @@ extension View {
         }
     }
 
-    @ViewBuilder func screenTitle(_ title: Text, besideBackButtonOnPad: Bool = false, onBottomChange: ((CGFloat) -> Void)? = nil) -> some View {
-        let screen = frame(maxWidth: .infinity)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-
+    @ViewBuilder func screenTitle(_ title: Text, besideBackButtonOnPad: Bool = false) -> some View {
         if besideBackButtonOnPad && UIDevice.current.userInterfaceIdiom == .pad {
             modifier(PadDestinationTitle(title: title))
-        } else if #available(iOS 26, *) {
-            screen.floatingNavigationBar().toolbar {
-                ToolbarItem(placement: .principal) {
-                    title.font(.headline)
-                        .lineLimit(1)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 7)
-                        .glassEffect(.regular, in: Capsule())
-                        .accessibilityAddTraits(.isHeader)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
-                            onBottomChange?($0)
-                        }
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-        } else if let onBottomChange {
-            screen.toolbar {
-                ToolbarItem(placement: .principal) {
-                    title.font(.headline).lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
-                            onBottomChange($0)
-                        }
-                }
-            }
         } else {
-            screen
+            frame(maxWidth: .infinity)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
@@ -175,22 +148,20 @@ enum LibrarySection: String, CaseIterable, Codable {
     }
 }
 
-struct LibraryHome<ProfileButton: View>: View {
+struct LibraryHome: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
+    let header: TabHeader
     @Binding var query: EpisodeQuery
     @State private var searchEdge = LibrarySearchEdge()
     @State private var searchBarHeight: CGFloat = 52
     @State private var search = CatalogSearchSession()
     @State private var linksHeight: CGFloat = 0
-    @State private var titleBottom: CGFloat?
-    @State private var titlesMeet = false
-    @State private var padHeadingPinned = false
+    @State private var headerPinned = false
 
     let archiveError: String?
     let retryArchive: () -> Void
     let browseShows: () -> Void
-    let profileButton: ProfileButton
     let openDetails: (Episode, EpisodeListContext) -> Void
     let openSection: (LibrarySection) -> Void
     let openShow: (Show) -> Void
@@ -202,9 +173,6 @@ struct LibraryHome<ProfileButton: View>: View {
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var controlsTrailingInset: CGFloat { isPad ? 10 : 16 }
-    private var compact: Bool { hasEpisodes && titlesMeet }
-
-    private var headerPinned: Bool { isPad ? padHeadingPinned : compact }
 
     var body: some View {
         let displayedQuery = query
@@ -216,18 +184,7 @@ struct LibraryHome<ProfileButton: View>: View {
                 .listSectionSpacing(0)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await library.refresh() }
-                // Keep a single editing control above the recycled section header.
-                .overlayPreferenceValue(SearchBarBounds.self) { anchor in
-                    if let anchor {
-                        GeometryReader { geometry in
-                            let bounds = geometry[anchor]
-                            searchField
-                                .frame(width: bounds.width)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
-                                .offset(x: bounds.minX, y: bounds.minY)
-                        }
-                    }
-                }
+                .anchoredSearchField(height: $searchBarHeight) { searchField }
                 .onChange(of: displayedQuery, initial: true) { previous, current in
                     search.update(text: current.title, changed: previous != current)
                     if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
@@ -236,53 +193,26 @@ struct LibraryHome<ProfileButton: View>: View {
                 }
                 .onChange(of: search.returnToTop && displayedQuery.title.isEmpty) { _, ready in
                     if ready {
-                        proxy.scrollTo(LibrarySection.following, anchor: .top)
+                        if isPad { proxy.scrollTo(LibrarySection.following, anchor: .top) }
+                        else { proxy.scrollTo(CatalogScrollAnchor.top, anchor: .top) }
                         search.returnToTop = false
                     }
                 }
 
-            if isPad {
-                let padList = list.navigationTitle(Text(verbatim: ""))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .floatingNavigationBar()
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { profileButton } }
-                if #available(iOS 18, *) {
-                    padList.onScrollGeometryChange(for: Bool.self) { scroll in
-                        linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
-                    } action: { _, pinned in padHeadingPinned = pinned }
-                } else {
-                    padList
-                }
+            if isPad, #available(iOS 18, *) {
+                list.onScrollGeometryChange(for: Bool.self) { scroll in
+                    linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
+                } action: { _, pinned in headerPinned = pinned }
             } else {
-                list.backgroundPreferenceValue(InlineHeading.self) { location in
-                    GeometryReader { geometry in
-                        let pinned = location.hasPassed(titleBottom, in: geometry)
-                        Color.clear.onChange(of: pinned, initial: true) { _, pinned in titlesMeet = pinned }
-                    }
-                }
-                    .screenTitle(compact ? Text("Latest Episodes") : Text("Library")) { titleBottom = $0 }
-                    .toolbar {
-                        if compact {
-                            ToolbarItemGroup(placement: .topBarTrailing) { searchActions }
-                        } else {
-                            ToolbarItem(placement: .topBarTrailing) { profileButton }
-                        }
-                    }
+                list
             }
         }
     }
 
     private func feedList(_ results: [Episode]) -> some View {
         List {
+            if !isPad { header.id(CatalogScrollAnchor.top) }
             introduction
-            if !isPad {
-                sectionHeading
-                    .opacity(compact ? 0 : 1)
-                    .allowsHitTesting(!compact)
-                    .accessibilityHidden(compact)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: controlsTrailingInset))
-                    .listRowSeparator(.hidden)
-            }
 
             Section {
                 if hasEpisodes {
@@ -300,26 +230,38 @@ struct LibraryHome<ProfileButton: View>: View {
                     feedStatus.frame(maxWidth: .infinity).listRowSeparator(.hidden)
                 }
             } header: {
-                if isPad || (hasEpisodes && search.isPresented) {
-                    VStack(spacing: 0) {
-                        if isPad {
-                            sectionHeading
-                                .textCase(nil)
-                                .padding(.leading, 24)
-                                .padding(.trailing, controlsTrailingInset)
-                        }
-                        if hasEpisodes && search.isPresented {
-                            Color.clear
-                                .frame(height: searchBarHeight)
-                                .background { LibrarySearchSlot(edge: searchEdge) }
-                                .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
-                                .padding(.leading, 8)
-                                .padding(.trailing, controlsTrailingInset)
-                        }
-                    }
-                    .listRowInsets(EdgeInsets())
+                if isPad {
+                    feedHeader
+                } else if #available(iOS 26, *) {
+                    feedHeader.listRowInsets(.top, 0)
+                } else {
+                    feedHeader.listRowInsets(EdgeInsets())
                 }
             }
+        }
+        .coordinateSpace(name: "LibraryFeed")
+    }
+
+    private var feedHeader: some View {
+        VStack(spacing: 0) {
+            sectionHeading
+                .textCase(nil)
+                .padding(.leading, isPad ? 24 : 16)
+                .padding(.trailing, controlsTrailingInset)
+            if hasEpisodes && search.isPresented {
+                Color.clear
+                    .frame(height: searchBarHeight)
+                    .background { LibrarySearchSlot(edge: searchEdge) }
+                    .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
+                    .padding(.leading, 8)
+                    .padding(.trailing, controlsTrailingInset)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.frame(in: .named("LibraryFeed")).minY <= 1
+        } action: { pinned in
+            if !isPad { headerPinned = pinned }
         }
     }
 
@@ -347,7 +289,6 @@ struct LibraryHome<ProfileButton: View>: View {
                     }
                     .frame(minHeight: 44)
                 }
-                .preference(key: InlineHeading.self, value: .links)
             }
         }
     }
@@ -356,9 +297,8 @@ struct LibraryHome<ProfileButton: View>: View {
         HStack(spacing: 0) {
             Text("Latest Episodes")
                 .font(isPad ? .title2.bold() : .headline)
-                .foregroundStyle(isPad ? .primary : .secondary)
+                .foregroundStyle(Color(uiColor: .label))
                 .accessibilityAddTraits(.isHeader)
-                .anchorPreference(key: InlineHeading.self, value: .bounds) { .heading($0) }
             Spacer(minLength: 4)
             if hasEpisodes { searchActions }
         }
@@ -389,40 +329,6 @@ struct LibraryHome<ProfileButton: View>: View {
         } else {
             ContentUnavailableView("No Episodes in Your Followed Shows", systemImage: "rectangle.stack")
         }
-    }
-}
-
-// A fast scroll can recycle the inline heading before it reports crossing the toolbar.
-private enum InlineHeading: PreferenceKey {
-    case links, heading(Anchor<CGRect>), episodes
-
-    static var defaultValue: Self { .episodes }
-
-    static func reduce(value: inout Self, nextValue: () -> Self) {
-        switch nextValue() {
-        case .heading(let anchor): value = .heading(anchor)
-        case .links:
-            if case .episodes = value { value = .links }
-        case .episodes: break
-        }
-    }
-
-    func hasPassed(_ titleBottom: CGFloat?, in geometry: GeometryProxy) -> Bool {
-        guard let titleBottom else { return false }
-        switch self {
-        case .links: return false
-        case .episodes: return true
-        case .heading(let anchor):
-            return geometry[anchor].minY + geometry.frame(in: .global).minY <= titleBottom
-        }
-    }
-}
-
-private struct SearchBarBounds: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
     }
 }
 

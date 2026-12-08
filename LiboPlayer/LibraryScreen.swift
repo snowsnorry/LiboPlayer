@@ -59,15 +59,6 @@ private extension View {
             sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
         }
     }
-
-    @ViewBuilder func tabRootTitle(_ title: LocalizedStringResource) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            navigationTitle(Text(verbatim: "")).navigationBarTitleDisplayMode(.inline)
-                .floatingNavigationBar()
-        } else {
-            screenTitle(Text(title))
-        }
-    }
 }
 
 private struct GuestLibraryOffer: View {
@@ -280,8 +271,13 @@ struct LibraryScreen: View {
     }
 
     private func screen(for item: LibraryTab) -> some View {
-        NavigationStack(path: navigationPath(for: item)) {
-            tabRoot(for: item)
+        let header = TabHeader(title: item.title, isSignedIn: library.isSignedIn) {
+            if library.isSignedIn { showingProfile = true }
+            else { login = true }
+        }
+        return NavigationStack(path: navigationPath(for: item)) {
+            tabRoot(for: item, header: header)
+                .modifier(TabRootHeader(header: header))
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .homeSection(.allShows):
@@ -315,47 +311,33 @@ struct LibraryScreen: View {
         }
     }
 
-    @ViewBuilder private func tabRoot(for item: LibraryTab) -> some View {
+    @ViewBuilder private func tabRoot(for item: LibraryTab, header: TabHeader) -> some View {
         switch item {
         case .home:
-            Group {
-                if library.ready {
-                    HomePage(section: nil, navigate: { path.append($0) })
-                } else { catalogLoading }
-            }
-            .tabRootTitle(item.title)
-            .toolbar { profileToolbarItem }
+            if library.ready {
+                HomePage(section: nil, tabHeader: header, navigate: { path.append($0) })
+            } else { rootLoading(header) }
         case .library:
-            LibraryHome(query: episodeQuery(for: item, key: "library"), archiveError: archiveError, retryArchive: { archiveRetry += 1 },
-                        browseShows: browseShows, profileButton: profileButton,
+            LibraryHome(header: header, query: episodeQuery(for: item, key: "library"), archiveError: archiveError, retryArchive: { archiveRetry += 1 },
+                        browseShows: browseShows,
                         openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
                         openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
         case .search:
-            Group {
-                if library.ready {
-                    EpisodeSearchScreen(query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
-                                        openDetails: { searchPath.append(.episode($0, .search, context: $1)) })
-                }
-                else { catalogLoading }
+            if library.ready {
+                EpisodeSearchScreen(header: header, query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
+                                    openDetails: { searchPath.append(.episode($0, .search, context: $1)) })
             }
-            .tabRootTitle(item.title)
-            .toolbar { profileToolbarItem }
+            else { rootLoading(header) }
         }
     }
 
-    private var profileToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) { profileButton }
-    }
-
-    private var profileButton: some View {
-        Button {
-            if library.isSignedIn { showingProfile = true }
-            else { login = true }
-        } label: {
-            Image(systemName: library.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                .foregroundStyle(.blue)
-        }
-        .accessibilityLabel(library.isSignedIn ? Text("Libo/Libo Account") : Text("Sign in with Telegram"))
+    @ViewBuilder private func rootLoading(_ header: TabHeader) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            VStack(spacing: 0) {
+                header
+                catalogLoading.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else { catalogLoading }
     }
 
     @ViewBuilder private var catalogLoading: some View {
