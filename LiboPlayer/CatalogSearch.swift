@@ -138,7 +138,7 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
         let list = content.scrollDismissesKeyboard(.interactively)
         ScrollViewReader { proxy in
             Group {
-                if isEpisodeCollection && UIDevice.current.userInterfaceIdiom == .pad {
+                if UIDevice.current.userInterfaceIdiom == .pad {
                     // Keep the list scrolling underneath both the title and the search field.
                     if #available(iOS 26, *) {
                         list.safeAreaBar(edge: .top, spacing: 0) { searchField }
