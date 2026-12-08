@@ -19,7 +19,7 @@ struct HomePage: View {
     var body: some View {
         if let section {
             detail(section)
-                .screenTitle(Text(verbatim: section.title(in: home)), besideBackButtonOnPad: true)
+                .listScreenTitle(Text(verbatim: section.title(in: home)))
         } else {
             ScrollView {
                 VStack(spacing: 0) {

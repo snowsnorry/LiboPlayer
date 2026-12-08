@@ -51,7 +51,8 @@ struct EpisodeList: View {
             if !hasOther && query.season == .other { query.season = nil }
         }
         .modifier(CatalogSearchPanel(text: $query.title, query: query, prompt: "Search episode titles",
-                                     firstEpisodeID: results.first?.id, startsWithEpisodes: show == nil,
+                                     firstEpisodeID: results.first?.id,
+                                     isEpisodeCollection: source == .saved || source == .downloaded,
                                      search: $search))
     }
 

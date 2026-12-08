@@ -20,6 +20,31 @@ extension View {
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
+
+    @ViewBuilder func listScreenTitle(_ title: Text) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let content = frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(Text(verbatim: ""))
+                .navigationBarTitleDisplayMode(.inline)
+            let heading = title.font(.headline)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityAddTraits(.isHeader)
+            if #available(iOS 26, *) {
+                content.safeAreaBar(edge: .top, spacing: 0) { heading }
+                    .floatingNavigationBar()
+            } else {
+                content.safeAreaInset(edge: .top, spacing: 0) {
+                    heading.background(.bar)
+                }
+            }
+        } else {
+            screenTitle(title)
+        }
+    }
 }
 
 private struct PadDestinationTitle: ViewModifier {
@@ -284,9 +309,8 @@ struct LibraryHome: View {
                     feedStatus.frame(maxWidth: .infinity).listRowSeparator(.hidden)
                 }
             } header: {
-                if isPad {
-                    feedHeader
-                } else if #available(iOS 26, *) {
+                if #available(iOS 26, *) {
+                    // The heading and search slot supply their own horizontal padding.
                     feedHeader.listRowInsets([.top, .horizontal], 0)
                 } else {
                     feedHeader.listRowInsets(EdgeInsets())

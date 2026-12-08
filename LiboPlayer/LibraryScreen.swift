@@ -281,7 +281,7 @@ struct LibraryScreen: View {
                                     libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
                                 }, openShow: { libraryPath.append(.show($0)) })
                             }
-                        }.screenTitle(Text(section.title), besideBackButtonOnPad: true)
+                        }.listScreenTitle(Text(section.title))
                     }
                 }
         }
@@ -372,7 +372,7 @@ private struct AllShowsScreen: View {
                 }
             }
         }
-        .screenTitle(Text("All Shows"), besideBackButtonOnPad: true)
+        .listScreenTitle(Text("All Shows"))
     }
 }
 

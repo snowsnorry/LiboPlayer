@@ -122,19 +122,35 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
     let query: Query
     let prompt: LocalizedStringResource
     var firstEpisodeID: String? = nil
-    var startsWithEpisodes = false
+    var isEpisodeCollection = false
     @Binding var search: CatalogSearchSession
 
+    @ViewBuilder private var searchField: some View {
+        if search.isPresented {
+            CatalogSearchField(text: $text, prompt: prompt) { search.close(text: &text) }
+                .padding(.leading, 8)
+                .padding(.trailing, 16)
+                .transition(CatalogSearchPresentation.transition)
+        }
+    }
+
     func body(content: Content) -> some View {
+        let list = content.scrollDismissesKeyboard(.interactively)
         ScrollViewReader { proxy in
-            VStack(spacing: 0) {
-                if search.isPresented {
-                    CatalogSearchField(text: $text, prompt: prompt) { search.close(text: &text) }
-                        .padding(.leading, 8)
-                        .padding(.trailing, 16)
-                        .transition(CatalogSearchPresentation.transition)
+            Group {
+                if isEpisodeCollection && UIDevice.current.userInterfaceIdiom == .pad {
+                    // Keep the list scrolling underneath both the title and the search field.
+                    if #available(iOS 26, *) {
+                        list.safeAreaBar(edge: .top, spacing: 0) { searchField }
+                    } else {
+                        list.safeAreaInset(edge: .top, spacing: 0) { searchField }
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        searchField
+                        list
+                    }
                 }
-                content.scrollDismissesKeyboard(.interactively)
             }
             .modifier(CatalogSearchPresentation(isPresented: search.isPresented))
             .onChange(of: query, initial: true) { old, new in
@@ -150,7 +166,7 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
             }
             .onChange(of: search.returnToTop && text.isEmpty) { _, ready in
                 if ready {
-                    if startsWithEpisodes, let firstEpisodeID {
+                    if isEpisodeCollection, let firstEpisodeID {
                         proxy.scrollTo(firstEpisodeID, anchor: .top)
                     } else {
                         proxy.scrollTo(CatalogScrollAnchor.top, anchor: .top)
