@@ -19,7 +19,7 @@ struct PadLibraryLinks: View {
             Button { openSection(section) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: section.icon)
-                    Text(section.title)
+                    LibrarySectionLabel(section: section)
                     Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 .font(.headline)

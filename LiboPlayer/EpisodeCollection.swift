@@ -86,6 +86,7 @@ final class EpisodeCollection {
     }
 
     var saved: [Episode] { index.bookmarks.values.map(\.episode).sorted(by: Episode.precedes) }
+    var downloadedCount: Int { index.downloads.count }
     var downloaded: [Episode] { index.downloads.values.map(\.episode).sorted(by: Episode.precedes) }
     func isSaved(_ id: String) -> Bool { index.bookmarks[id] != nil }
     func cachedShow(_ id: String) -> Show? { index.shows[id] }

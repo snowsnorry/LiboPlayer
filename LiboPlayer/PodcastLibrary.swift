@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+private extension LibraryAction {
+    var savedEpisode: Episode? {
+        bookmark == true && transferredTo == nil ? episode : nil
+    }
+}
+
 @Observable @MainActor
 final class PodcastLibrary {
     private(set) var homeItems: [String: Episode] = [:]
@@ -62,7 +68,10 @@ final class PodcastLibrary {
     private(set) var needsReauthentication = false
     var isSignedIn: Bool { currentCredential?.signedIn == true }
     var profile: StudioProfile? { currentCredential?.profile }
-    private(set) var subscriptions: [String: String] = [:]
+    private(set) var followedShowCount = 0
+    private(set) var subscriptions: [String: String] = [:] {
+        didSet { followedShowCount = followedShows.count }
+    }
     private(set) var episodes: [String: [Episode]] = [:]
     private(set) var feed: [Episode] = []
     private var serverPlayed: Set<String>?
@@ -232,9 +241,11 @@ final class PodcastLibrary {
         shows.first { $0.id == episode.showID } ?? collection.cachedShow(episode.showID) ?? entries.values.first { $0.value.winner?.action.show?.id == episode.showID }?.value.winner?.action.show
     }
 
+    private(set) var savedEpisodeCount = 0
+
     var savedEpisodes: [Episode] {
         return entries.values.compactMap {
-            guard let action = $0.value.winner?.action, action.bookmark == true, action.transferredTo == nil, let episode = action.episode else { return nil }
+            guard let episode = $0.value.winner?.action.savedEpisode else { return nil }
             return session.isAvailable ? session.withCurrentAccess(episode) : episode
         }.sorted(by: Episode.precedes)
     }
@@ -273,6 +284,11 @@ final class PodcastLibrary {
     private func loadEntries() throws {
         unavailableIDs = try store?.get(Set<String>.self, "unavailable", storageOwner ?? "guest") ?? []
         entries = [:]
+        defer {
+            savedEpisodeCount = entries.values.reduce(into: 0) { count, entry in
+                if entry.value.winner?.action.savedEpisode != nil { count += 1 }
+            }
+        }
         guard let account else { entries = guestEntries; subscriptions = guestFollows; return }
         guard let store else { throw LibraryError.unavailable }
         for entry in try store.all(CloudEntry.self, "entries/" + dataScope) where entry.member == account {
@@ -289,8 +305,13 @@ final class PodcastLibrary {
             }
         }
         guard scope == dataScope, entry.member == libraryMember else { return }
-        let changed = entries[entry.name]?.value != entry.value
-        entries[entry.name] = entry
+        let previous = entries.updateValue(entry, forKey: entry.name)
+        let changed = previous?.value != entry.value
+        if changed, entry.value.winner?.action.bookmark != nil {
+            let wasSaved = previous?.value.winner?.action.savedEpisode != nil
+            let isSaved = entry.value.winner?.action.savedEpisode != nil
+            if wasSaved != isSaved { savedEpisodeCount += isSaved ? 1 : -1 }
+        }
         if changed, entry.value.winner?.action.playback != nil { progressChanged?(entry) }
     }
 
@@ -584,6 +605,7 @@ final class PodcastLibrary {
         }
         currentCredential = credential
         entries = [:]
+        savedEpisodeCount = 0
         unavailableIDs = []
         ready = false
         shows = []
@@ -631,7 +653,6 @@ final class PodcastLibrary {
             homeItems = [:]
             missingHomeItems = []
             episodes.removeAll()
-            shows = catalog.shows
             let changedOwner = storageOwner != (candidate.credential?.storageOwner ?? guestLocation.storage)
             if changedOwner {
                 collection = candidate.credential?.accountID == nil ? guestCollection : EpisodeCollection(account: candidate.credential?.storageOwner)
@@ -649,9 +670,10 @@ final class PodcastLibrary {
             watchCache.store(offlineHome, key: "home")
             watchCache.store(catalog, key: "catalog")
             #endif
+            shows = catalog.shows
+            ready = true
             subscriptions = account == nil ? guestFollows : catalog.subscriptions
             storePlayed(Set(catalog.played))
-            ready = true
             rebuildFeed()
             if !legacyProgress.isEmpty { Task { try? await restoreLegacyProgress(using: candidate) } }
             return candidate

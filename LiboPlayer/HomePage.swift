@@ -217,6 +217,26 @@ struct HomePage: View {
     }
 }
 
+struct CountBadge: View {
+    let count: Int
+    @ScaledMetric(relativeTo: .caption2) private var digitSize = 11.0
+
+    static func height(_ digitSize: CGFloat) -> CGFloat { ceil(digitSize * 16 / 11) }
+    static func horizontalPadding(_ digitSize: CGFloat) -> CGFloat { digitSize * 0.36 }
+    static func cornerRadius(_ height: CGFloat) -> CGFloat { height * 0.3 }
+
+    var body: some View {
+        let height = Self.height(digitSize)
+        Text(verbatim: count.formatted(.number.locale(AppLocalization.locale)))
+            .font(.system(size: digitSize, weight: .medium))
+            .foregroundStyle(Color(uiColor: .secondaryLabel))
+            .padding(.horizontal, Self.horizontalPadding(digitSize))
+            .frame(minWidth: height, minHeight: height)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: Self.cornerRadius(height)))
+            .fixedSize()
+    }
+}
+
 // Keep the count and disclosure arrow together when a heading wraps.
 private struct CountedHeading: UIViewRepresentable {
     let title: String
@@ -240,8 +260,8 @@ private struct CountedHeading: UIViewRepresentable {
             .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traits)
         ])
         let size = number.size()
-        let height = ceil(digitSize * 16 / 11)
-        let bounds = CGRect(x: 0, y: 0, width: max(height, ceil(size.width + digitSize * 0.72)), height: height)
+        let height = CountBadge.height(digitSize)
+        let bounds = CGRect(x: 0, y: 0, width: max(height, ceil(size.width + 2 * CountBadge.horizontalPadding(digitSize))), height: height)
         let symbol = UIImage.SymbolConfiguration(pointSize: titleSize * 0.65, weight: .semibold)
         let arrow = UIImage(systemName: "chevron.forward", withConfiguration: symbol)?
             .withTintColor(label.tintColor.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
@@ -254,7 +274,7 @@ private struct CountedHeading: UIViewRepresentable {
         let badge = NSTextAttachment()
         badge.image = UIGraphicsImageRenderer(size: attachmentSize).image { _ in
             UIColor.tertiarySystemFill.resolvedColor(with: traits).setFill()
-            UIBezierPath(roundedRect: badgeBounds, cornerRadius: height * 0.3).fill()
+            UIBezierPath(roundedRect: badgeBounds, cornerRadius: CountBadge.cornerRadius(height)).fill()
             number.draw(at: CGPoint(x: badgeBounds.midX - size.width / 2, y: badgeBounds.midY - size.height / 2))
             if let arrow {
                 arrow.draw(at: CGPoint(x: rtl ? 0 : bounds.maxX + gap, y: (attachmentSize.height - arrow.size.height) / 2))

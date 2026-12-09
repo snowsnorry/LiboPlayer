@@ -205,6 +205,32 @@ enum LibrarySection: String, CaseIterable {
     }
 }
 
+struct LibrarySectionLabel: View {
+    @Environment(PodcastLibrary.self) private var library
+    @Environment(\.displayScale) private var displayScale
+    let section: LibrarySection
+
+    private var count: Int {
+        switch section {
+        case .following: library.followedShowCount
+        case .saved: library.savedEpisodeCount
+        case .downloaded: library.collection.downloadedCount
+        }
+    }
+
+    var body: some View {
+        let count = self.count
+        HStack(spacing: 5) {
+            Text(section.title)
+            if count > 0 {
+                CountBadge(count: count)
+                    .offset(y: 2 / displayScale)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct LibrarySearchSpace: View, Animatable {
     var height: CGFloat
     let edge: LibrarySearchEdge
@@ -367,7 +393,7 @@ struct LibraryHome: View {
             ForEach(LibrarySection.allCases, id: \.self) { section in
                 NavigationLink(value: LibraryRoute.section(section)) {
                     Label {
-                        Text(section.title)
+                        LibrarySectionLabel(section: section)
                     } icon: {
                         Image(systemName: section.icon).foregroundStyle(.tint)
                     }
