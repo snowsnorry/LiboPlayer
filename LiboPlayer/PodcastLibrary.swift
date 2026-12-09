@@ -298,7 +298,10 @@ final class PodcastLibrary {
         guard account != nil || action.playback == nil || (action.episode?.locked == false && action.episode?.access == nil) else { return }
         do {
             guard let store else { throw LibraryError.unavailable }
-            let entry = try store.transaction { try store.write(action, member: libraryMember, scope: "entries/" + dataScope) }
+            let serverPlayed = account != nil && action.playback == .position && action.episode.map(wasPlayed) == true
+            let entry = try store.transaction {
+                try store.write(action, member: libraryMember, scope: "entries/" + dataScope, serverPlayed: serverPlayed)
+            }
             apply(entry, scope: dataScope)
             queueCloudEntry?(entry, dataScope)
         } catch { message = LibraryError.message(for: error) }

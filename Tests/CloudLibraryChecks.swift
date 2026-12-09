@@ -50,6 +50,20 @@ enum CloudLibraryChecks {
         precondition(lateAck.dirty && lateAck.value.winner?.action.seconds == 10)
         let acknowledged = try offline.receive(newer, scope: account)
         precondition(!acknowledged.dirty)
+        // The watch still has its checkpoint when Studio reports completion on the phone.
+        precondition(!acknowledged.isFinished(serverPlayed: false))
+        precondition(acknowledged.isFinished(serverPlayed: true))
+        let seek = try restoredDevice.write(progress(15), member: "studio", scope: account, serverPlayed: true)
+        precondition(seek.studioMark?.played == false && !seek.isFinished(serverPlayed: true))
+        let phone = try CloudStore(url: root.appending(component: "phone.sqlite"))
+        _ = try phone.receive(acknowledged, scope: account)
+        let completion = try phone.write(LibraryAction(episode: episode, playback: .finished), member: "studio", scope: account)
+        let watchCompletion = try offline.receive(completion, scope: account)
+        precondition(watchCompletion.isFinished(serverPlayed: false))
+        // A deliberate replay wins even before Studio acknowledges the unplayed mark.
+        _ = try offline.write(LibraryAction(episode: episode, playback: .replay), member: "studio", scope: account)
+        let replayPosition = try offline.write(progress(12), member: "studio", scope: account, serverPlayed: true)
+        precondition(!replayPosition.isFinished(serverPlayed: true) && replayPosition.studioMark?.played == false)
         let foreign = try offline.all(CloudEntry.self, "entries/apple-b")
         precondition(foreign.isEmpty)
         enum SimulatedCrash: Error { case rollback }
@@ -84,6 +98,7 @@ enum CloudLibraryChecks {
         precondition(delayed.value.winner?.action.canTransfer == false)
         _ = try writer.write(progress(10), member: "member", scope: guestScope, time: 20)
         let older = try writer.write(progress(90), member: CloudEntry.guest, scope: guestScope, time: 10)
+        precondition(!older.isFinished(serverPlayed: true))
         let preserved = try writer.transferGuestEntry(older, from: "apple-guest", to: "member", scope: "apple-guest")
         precondition(preserved != nil && preserved?.imported == nil)
         let finished = try writer.write(LibraryAction(episode: episode, playback: .finished), member: CloudEntry.guest, scope: guestScope, time: 30)

@@ -81,6 +81,18 @@ struct CloudEntry: Codable {
 
     let name: String
 
+    func isFinished(serverPlayed: Bool) -> Bool {
+        guard let action = value.winner?.action else { return member != Self.guest && serverPlayed }
+        guard action.transferredTo == nil else { return false }
+        switch action.playback {
+        case .finished: return true
+        case .position:
+            // Studio can report completion before iCloud delivers the finishing device's revision.
+            return member != Self.guest && serverPlayed && studioMark?.played != false
+        case .reset, .replay, nil: return false
+        }
+    }
+
     // Older apps skip an empty frontier. They can keep syncing the same zone
     // without attempting to decode show follows as episode actions.
     private struct GuestPayload: Codable {
@@ -202,7 +214,8 @@ final class CloudStore {
         try rows(type, "SELECT value FROM items WHERE scope=?", [scope])
     }
 
-    func write(_ action: LibraryAction, member: String, scope: String, time: Double = Date().timeIntervalSince1970) throws -> CloudEntry {
+    func write(_ action: LibraryAction, member: String, scope: String, time: Double = Date().timeIntervalSince1970,
+               serverPlayed: Bool = false) throws -> CloudEntry {
         let key = try action.recordName(member: member)
         var entry = try get(CloudEntry.self, scope, key) ?? CloudEntry(member: member, value: LibraryRegister(), dirty: true, name: key)
         var writer = device
@@ -213,9 +226,9 @@ final class CloudStore {
         metadata.episode = action.episode?.offlineMetadata
         metadata.episode?.description = nil
         metadata.show = action.show.map { Show(id: $0.id, name: $0.name, artwork: $0.artwork) }
-        let previous = entry.value.winner?.action.playback
+        let wasFinished = entry.isFinished(serverPlayed: serverPlayed)
         entry.value.write(metadata, device: writer, time: time)
-        if let mode = action.playback, mode != .position || previous == .finished, let revision = entry.value.winner {
+        if let mode = action.playback, mode != .position || wasFinished, let revision = entry.value.winner {
             entry.studioMark = CloudEntry.StudioMark(revision: revision.id, played: mode == .finished)
         }
         entry.dirty = true

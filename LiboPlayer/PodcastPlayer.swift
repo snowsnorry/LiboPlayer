@@ -87,7 +87,7 @@ final class PodcastPlayer {
         library.finalPlayback = { [weak self] in
             guard let self, self.owner == self.libraryOwner,
                   self.playing, self.engine.timeControlStatus == .playing,
-                  let episode = self.current else { return nil }
+                  let episode = self.current, !self.isFinished(episode) else { return nil }
             let seconds = self.pendingSeekPosition ?? self.engine.currentTime().seconds
             guard self.history.shouldSavePosition(seconds, for: episode) else { return nil }
             return LibraryAction(episode: episode.offlineMetadata, playback: .position, seconds: seconds)
@@ -212,8 +212,8 @@ final class PodcastPlayer {
     }
 
     func isFinished(_ episode: Episode) -> Bool {
-        if let action = library.entries[CloudEntry.name(member: library.libraryMember, episode: episode.id, bookmark: false)]?.value.winner?.action {
-            return action.transferredTo == nil && action.playback == .finished
+        if let entry = library.entries[CloudEntry.name(member: library.libraryMember, episode: episode.id, bookmark: false)] {
+            return entry.isFinished(serverPlayed: library.wasPlayed(episode))
         }
         return history.isFinished(episode.id, serverPlayed: library.wasPlayed(episode))
     }
@@ -295,7 +295,9 @@ final class PodcastPlayer {
         saveSession()
         guard history.shouldSavePosition(position, for: episode, manualSeek: manualSeek) else { return }
         lastSave = position
-        let canRecord = nextResumePosition == nil && !isFinished(episode)
+        // A pause or background save from this player can arrive after completion on another device.
+        guard manualSeek || !isFinished(episode) else { return }
+        let canRecord = nextResumePosition == nil
         let firstProgress = canRecord && !history.hasStarted(episode)
         if canRecord {
             history.record(position, for: episode)
