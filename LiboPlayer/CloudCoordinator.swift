@@ -33,6 +33,7 @@ final class CloudCoordinator: CKSyncEngineDelegate {
     var status: String { library.needsReauthentication ? SyncStatus.expired.text : state.text }
     private var identityVersion = UUID()
     private var requested = false
+    private var libraryFetchRequested = false
     private var identityObserver: NSObjectProtocol?
     private let monitor = NWPathMonitor()
 
@@ -73,20 +74,36 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         synchronize()
         // Keychain delivery is independent of CloudKit and has no arrival callback.
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            if state != .synced || library.cleanupNeedsRetry { synchronize() }
+            do { try await Task.sleep(for: .seconds(state == .synced ? 60 : 30)) } catch { return }
+            if state != .synced || library.cleanupNeedsRetry {
+                synchronize()
+            } else if !working {
+                // Push delivery is opportunistic, including while the watch app stays open.
+                libraryFetchRequested = true
+                runPendingSync()
+            }
         }
     }
 
     func synchronize() {
         requested = true
+        runPendingSync()
+    }
+
+    private func runPendingSync() {
         guard !working else { return }
         working = true
         Task {
             defer { working = false }
-            while requested {
+            while requested || libraryFetchRequested {
+                let fullSync = requested
                 requested = false
-                do { try await sync() }
+                libraryFetchRequested = false
+                do {
+                    if !fullSync, let engine, let account, let store {
+                        try await fetchLibraryChanges(engine, owner: account, store: store)
+                    } else { try await sync() }
+                }
                 catch is CancellationError { continue }
                 catch LibraryError.expired { state = .expired }
                 catch { state = .retry }
@@ -131,9 +148,9 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         catch { sessionFailure = error }
         // Library delivery belongs to the owner, even after logout or Studio expiry.
         try ensure(engine)
-        try schedulePending(owner, engine: engine)
-        try await engine.fetchChanges()
+        try await fetchLibraryChanges(engine, owner: owner, store: store)
         try ensure(engine)
+        try schedulePending(owner, engine: engine)
         try await engine.sendChanges()
         try ensure(engine)
         if let sessionFailure { throw sessionFailure }
@@ -145,6 +162,35 @@ final class CloudCoordinator: CKSyncEngineDelegate {
 
     private func ensure(_ source: CKSyncEngine) throws {
         guard engine === source else { throw CancellationError() }
+    }
+
+    private func fetchLibraryChanges(_ engine: CKSyncEngine, owner: String, store: CloudStore) async throws {
+        // The engine also handles background pushes. Its database checkpoint can be
+        // current while this device still lacks entries from the library zone.
+        let saved = try store.get(Data.self, CloudStore.libraryZoneToken, owner)
+        var token = saved.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0) }
+        var restarted = false
+        while true {
+            do {
+                let page = try await database.recordZoneChanges(inZoneWith: zone.zoneID, since: token)
+                try ensure(engine)
+                let incoming = try page.modificationResultsByID.values.compactMap {
+                    try libraryEntry(from: $0.get().record)
+                }
+                let data = try NSKeyedArchiver.archivedData(withRootObject: page.changeToken, requiringSecureCoding: true)
+                for entry in try store.receiveLibraryPage(incoming, token: data, owner: owner) {
+                    apply(entry, account: owner, source: engine)
+                }
+                if page.modificationResultsByID[sessionRecordID] != nil { requested = true }
+                guard page.moreComing else { return }
+                token = page.changeToken
+            } catch let error as CKError where error.code == .changeTokenExpired && token != nil && !restarted {
+                try ensure(engine)
+                try store.remove(CloudStore.libraryZoneToken, owner)
+                token = nil
+                restarted = true
+            }
+        }
     }
 
     private func recordID(_ name: String) -> CKRecord.ID { CKRecord.ID(recordName: name, zoneID: zone.zoneID) }
@@ -322,19 +368,27 @@ final class CloudCoordinator: CKSyncEngineDelegate {
         }
     }
 
-    private func accept(_ record: CKRecord, account: String, source: CKSyncEngine) throws {
+    private func libraryEntry(from record: CKRecord) throws -> CloudEntry? {
         guard record.recordType == "LibraryEntry", let data = record["value"] as? Data,
-              let member = record["member"] as? String, let store else { return }
+              let member = record["member"] as? String else { return nil }
         let register = try CloudEntry.decodeRegister(data, member: member)
         guard let action = register.winner?.action,
-              record.recordID == recordID(try action.recordName(member: member)) else { return }
+              record.recordID == recordID(try action.recordName(member: member)) else { return nil }
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
-        let incoming = CloudEntry(member: member, value: register, dirty: false, systemFields: coder.encodedData, name: record.recordID.recordName)
+        return CloudEntry(member: member, value: register, dirty: false, systemFields: coder.encodedData, name: record.recordID.recordName)
+    }
+
+    private func accept(_ record: CKRecord, account: String, source: CKSyncEngine) throws {
+        guard let incoming = try libraryEntry(from: record), let store else { return }
         let result = try store.receive(incoming, scope: "entries/" + account)
-        library.apply(result, scope: account)
-        if result.dirty { source.state.add(pendingRecordZoneChanges: [.saveRecord(record.recordID)]) }
+        apply(result, account: account, source: source)
+    }
+
+    private func apply(_ entry: CloudEntry, account: String, source: CKSyncEngine) {
+        library.apply(entry, scope: account)
+        if entry.dirty { source.state.add(pendingRecordZoneChanges: [.saveRecord(recordID(entry.name))]) }
     }
 
     nonisolated func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {

@@ -303,6 +303,16 @@ final class CloudStore {
         }
     }
 
+    static let libraryZoneToken = "libraryZoneToken"
+
+    func receiveLibraryPage(_ incoming: [CloudEntry], token: Data, owner: String) throws -> [CloudEntry] {
+        try transaction {
+            let merged = try incoming.map { try receive($0, scope: "entries/" + owner) }
+            try put(token, Self.libraryZoneToken, owner)
+            return merged
+        }
+    }
+
     func receive(_ incoming: CloudEntry, scope: String) throws -> CloudEntry {
         let key = incoming.name
         var initial = incoming

@@ -6,9 +6,45 @@ enum CloudLibraryChecks {
     static func bookmark(_ value: Bool) -> LibraryAction { LibraryAction(episode: episode, bookmark: value) }
     static func progress(_ seconds: Double) -> LibraryAction { LibraryAction(episode: episode, playback: .position, seconds: seconds) }
 
+    @MainActor static func checkMissedZoneChanges(in root: URL) throws {
+        let owner = "apple-a"
+        let scope = "entries/" + owner
+        let phone = try CloudStore(url: root.appending(component: "zone-phone.sqlite"))
+        let watchURL = root.appending(component: "zone-watch.sqlite")
+        let watch = try CloudStore(url: watchURL)
+        try watch.put("already checked the database", "engine", owner)
+        let initialToken = try watch.get(Data.self, CloudStore.libraryZoneToken, owner)
+        precondition(initialToken == nil)
+
+        let checkpoint = try phone.write(progress(25), member: "studio", scope: scope)
+        let first = Data([1]), second = Data([2])
+        let received = try watch.receiveLibraryPage([checkpoint], token: first, owner: owner)
+        precondition(received.first?.value.winner?.action.seconds == 25)
+        let finished = try phone.write(LibraryAction(episode: episode, playback: .finished), member: "studio", scope: scope)
+        let saved = try phone.write(bookmark(true), member: "studio", scope: scope)
+        // A failure on the second row cannot acknowledge the page or expose a partial update.
+        try watch.put("invalid row", scope, saved.name)
+        do {
+            _ = try watch.receiveLibraryPage([finished, saved], token: second, owner: owner)
+            preconditionFailure("Expected an unreadable local entry")
+        } catch is DecodingError {}
+        let reopened = try CloudStore(url: watchURL)
+        let retryFrom = try reopened.get(Data.self, CloudStore.libraryZoneToken, owner)
+        let beforeRetry = try reopened.get(CloudEntry.self, scope, checkpoint.name)
+        precondition(retryFrom == first && beforeRetry?.value == checkpoint.value)
+        try reopened.remove(scope, saved.name)
+        _ = try reopened.receiveLibraryPage([finished, saved], token: second, owner: owner)
+        let replayed = try reopened.receiveLibraryPage([finished, saved], token: second, owner: owner)
+        precondition(replayed.first?.isFinished(serverPlayed: false) == true && replayed.allSatisfy { !$0.dirty })
+        let finalToken = try reopened.get(Data.self, CloudStore.libraryZoneToken, owner)
+        let otherToken = try reopened.get(Data.self, CloudStore.libraryZoneToken, "apple-b")
+        precondition(finalToken == second && otherToken == nil)
+    }
+
     @MainActor static func main() throws {
         let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        try checkMissedZoneChanges(in: root)
         var a = LibraryRegister()
         a.write(bookmark(true), device: "a")
         var b = a
