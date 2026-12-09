@@ -4,10 +4,14 @@ import WatchKit
 
 @Observable
 final class CloudNotifications: NSObject, WKApplicationDelegate {
-    var showingRemoteNowPlaying = false
+    enum RemotePlayerState {
+        case inactive, presented, dismissed
+    }
+
+    var remotePlayer: RemotePlayerState = .inactive
 
     func handleRemoteNowPlayingActivity() {
-        showingRemoteNowPlaying = true
+        remotePlayer = .presented
     }
 
     #if DEBUG

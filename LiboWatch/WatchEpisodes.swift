@@ -26,6 +26,7 @@ struct WatchEpisodeRow: View {
     var fallbackShow: Show?
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
+    @Environment(CloudNotifications.self) private var notifications
     @Environment(WatchDownloads.self) private var downloads
     @Environment(WatchNavigation.self) private var navigation
     private func openMenu() { navigation.path.append(.actions(episode)) }
@@ -35,6 +36,7 @@ struct WatchEpisodeRow: View {
         Button {
             if episode.locked || library.unavailableIDs.contains(episode.id) { openMenu() }
             else {
+                notifications.remotePlayer = .inactive
                 if player.current?.id != episode.id || !player.playing { player.toggle(episode, from: source) }
                 player.expanded = true
             }

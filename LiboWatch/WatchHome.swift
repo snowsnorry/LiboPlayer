@@ -20,9 +20,9 @@ struct WatchHome: View {
     @State private var navigation = WatchNavigation()
 
     private var showingPlayer: Binding<Bool> {
-        Binding(get: { notifications.showingRemoteNowPlaying || player.expanded }, set: { presented in
+        Binding(get: { notifications.remotePlayer == .presented || player.expanded }, set: { presented in
             if !presented {
-                notifications.showingRemoteNowPlaying = false
+                if notifications.remotePlayer == .presented { notifications.remotePlayer = .dismissed }
                 player.expanded = false
             }
         })
@@ -49,13 +49,13 @@ struct WatchHome: View {
             navigation.path = navigation.path.last == .account ? [.account] : []
         }
         .sheet(isPresented: showingPlayer) {
-            if notifications.showingRemoteNowPlaying {
+            if notifications.remotePlayer != .inactive {
                 NowPlayingView()
             } else {
                 WatchPlayer().modifier(WatchAlerts())
             }
         }
-        .modifier(WatchAlerts(enabled: !notifications.showingRemoteNowPlaying))
+        .modifier(WatchAlerts(enabled: notifications.remotePlayer != .presented))
     }
 
     private func link(_ title: LocalizedStringKey, _ symbol: String, _ route: WatchRoute) -> some View {
@@ -109,12 +109,17 @@ struct WatchAlerts: ViewModifier {
 
 private struct PlayerShortcut: ViewModifier {
     @Environment(PodcastPlayer.self) var player
+    @Environment(CloudNotifications.self) var notifications
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if player.current != nil {
+                if notifications.remotePlayer != .inactive || player.current != nil {
                     Button {
-                        player.expanded = true
+                        if notifications.remotePlayer != .inactive {
+                            notifications.remotePlayer = .presented
+                        } else {
+                            player.expanded = true
+                        }
                     } label: {
                         Image(systemName: "waveform")
                             .symbolRenderingMode(.monochrome)
