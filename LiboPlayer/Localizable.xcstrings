@@ -176,6 +176,16 @@
         }
       }
     },
+    "All Episodes Played" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все выпуски прослушаны"
+          }
+        }
+      }
+    },
     "All Seasons" : {
       "localizations" : {
         "ru" : {

@@ -3,6 +3,8 @@ import SwiftUI
 struct WatchCatalog: View {
     let route: WatchRoute
     @Environment(PodcastLibrary.self) private var library
+    @Environment(PodcastPlayer.self) private var player
+    @State private var hidesPlayed = true
     @State private var error: String?
     @State private var loading = true
     @State private var attempt = 0
@@ -34,6 +36,10 @@ struct WatchCatalog: View {
                     .disabled(!library.changing.isEmpty)
                     .accessibilityLabel(follows ? Text("Unfollow Show") : Text("Follow Show"))
                 }.listRowBackground(Color.clear)
+            }
+            switch route {
+            case .latest, .show: playedFilter
+            default: EmptyView()
             }
             let hasLatest = route == .latest && !library.feed.isEmpty
             if hasLatest { rows }
@@ -88,13 +94,40 @@ struct WatchCatalog: View {
         case .latest:
             if library.subscriptions.isEmpty { emptySubscriptions }
             else if library.feed.isEmpty { Text("No Episodes in Your Followed Shows") }
-            WatchEpisodeRows(episodes: library.feed, source: .latestEpisodes)
+            episodeRows(library.feed, source: .latestEpisodes)
         case .show(let show):
             let episodes = library.episodes[show.id] ?? []
             if episodes.isEmpty { Text("No Episodes Yet") }
-            WatchEpisodeRows(episodes: episodes, source: .show(show.id))
+            episodeRows(episodes, source: .show(show.id))
         default: EmptyView()
         }
+    }
+
+    private var playedFilter: some View {
+        Button {
+            hidesPlayed.toggle()
+        } label: {
+            HStack(spacing: WatchEpisodeRow.artworkSpacing) {
+                Image(systemName: hidesPlayed ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(hidesPlayed ? Color.purple : Color.secondary)
+                    .frame(width: WatchEpisodeRow.artworkSize)
+                Text("Hide Played Episodes")
+                    .episodeTitle()
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityRepresentation { Toggle("Hide Played Episodes", isOn: $hidesPlayed) }
+    }
+
+    @ViewBuilder private func episodeRows(_ episodes: [Episode], source: QueueSource) -> some View {
+        let visible = hidesPlayed ? episodes.filter { !player.isFinished($0) } : episodes
+        if !episodes.isEmpty && visible.isEmpty {
+            Text("All Episodes Played").font(.footnote).foregroundStyle(.secondary)
+        }
+        WatchEpisodeRows(episodes: visible, source: source)
     }
 
     @ViewBuilder private var emptySubscriptions: some View {

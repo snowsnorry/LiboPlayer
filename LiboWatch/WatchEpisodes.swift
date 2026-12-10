@@ -21,6 +21,9 @@ struct WatchEpisodeRows: View {
 }
 
 struct WatchEpisodeRow: View {
+    static let artworkSize: CGFloat = 32
+    static let artworkSpacing: CGFloat = 7
+
     let episode: Episode
     let source: QueueSource
     var fallbackShow: Show?
@@ -41,8 +44,8 @@ struct WatchEpisodeRow: View {
                 player.expanded = true
             }
         } label: {
-            HStack(alignment: .top, spacing: 7) {
-                WatchArt(address: WatchArtwork.address(episode.artwork, show?.artwork), size: 32)
+            HStack(alignment: .top, spacing: Self.artworkSpacing) {
+                WatchArt(address: WatchArtwork.address(episode.artwork, show?.artwork), size: Self.artworkSize)
                 VStack(alignment: .leading, spacing: 3) {
                     if let show, source != .downloaded { Text(show.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     Text(episode.name).episodeTitle().lineLimit(2)
