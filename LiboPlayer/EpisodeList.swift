@@ -332,22 +332,29 @@ struct EpisodeMenuActions: View {
     let openShow: ((Show) -> Void)?
 
     var body: some View {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let show = openShow == nil ? nil : library.show(for: episode)
         ControlGroup {
             EpisodeDownloadButton(episode: episode)
             EpisodeSaveButton(episode: episode)
-            ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "item_\(episode.id)")])) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
+            if !isPad { shareLink }
         }
         Divider()
         QueueMenuActions(episode: episode)
         EpisodePlayedButton(episode: episode)
-        Divider()
+        if openDetails != nil || show != nil { Divider() }
         if let openDetails {
             Button("Go to Episode", systemImage: "info.square", action: openDetails)
         }
-        if let openShow, let show = library.show(for: episode) {
+        if let openShow, let show {
             Button("Go to Show", systemImage: "dot.radiowaves.left.and.right") { openShow(show) }
+        }
+        if isPad { shareLink }
+    }
+
+    private var shareLink: some View {
+        ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "item_\(episode.id)")])) {
+            Label("Share", systemImage: "square.and.arrow.up")
         }
     }
 }
