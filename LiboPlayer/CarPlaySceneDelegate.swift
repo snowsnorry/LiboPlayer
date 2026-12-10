@@ -31,6 +31,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var index = 0
     }
 
+    @MainActor @Observable fileprivate final class PlayedFilter {
+        var hidesPlayed = true
+
+        func row(detail: String?) -> CPListItem {
+            let item = CPListItem(text: AppLocalization.string("Hide Played Episodes"), detailText: detail,
+                                  image: UIImage(systemName: hidesPlayed ? "checkmark.square" : "square"),
+                                  accessoryImage: nil, accessoryType: .none)
+            item.handler = { _, done in self.hidesPlayed.toggle(); done() }
+            return item
+        }
+    }
+
     @Observable fileprivate final class LoadState {
         var error: String?
     }
@@ -389,6 +401,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func openShelf(_ shelf: Shelf) {
+        let filter: PlayedFilter? = switch shelf {
+        case .latest, .show: PlayedFilter()
+        default: nil
+        }
         let showLoad = LoadState()
         let archiveShow: Show?
         switch shelf {
@@ -421,9 +437,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             default: break
             }
             let limit = owner.homeLimits.items
-            let episodeLimit = max(0, limit - (retry == nil ? 0 : 1))
-            var items = rows.prefix(episodeLimit).map { owner.episodeRow($0, shelf: shelf) }
-            if limit > 0, let retry { items.append(retry) }
+            let episodeLimit = max(0, limit - (filter == nil ? 0 : 1) - (retry == nil ? 0 : 1))
+            let hidesPlayed = filter?.hidesPlayed == true
+            let visible = rows.lazy.filter { !hidesPlayed || !owner.player.isFinished($0) }
+            var items: [CPListItem] = visible.prefix(episodeLimit).map { owner.episodeRow($0, shelf: shelf) }
+            if limit > 0, let filter {
+                var detail: String?
+                if retry == nil, visible.isEmpty {
+                    detail = AppLocalization.string(rows.isEmpty ? empty : "No Unplayed Episodes")
+                }
+                items.insert(filter.row(detail: detail), at: 0)
+            }
+            if items.count < limit, let retry { items.append(retry) }
             list.emptyViewTitleVariants = [AppLocalization.string(empty)]
             list.updateSections([CPListSection(items: items)])
         })

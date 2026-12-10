@@ -727,6 +727,16 @@
         }
       }
     },
+    "Hide Played Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спрятать прослушанное"
+          }
+        }
+      }
+    },
     "Home" : {
       "localizations" : {
         "ru" : {
@@ -1123,6 +1133,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет сохранённых выпусков"
+          }
+        }
+      }
+    },
+    "No Unplayed Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет непрослушанных выпусков"
           }
         }
       }
