@@ -420,7 +420,7 @@ struct LibraryHome: View {
         if !search.isPresented {
             CatalogSearchButton(prompt: "Search episode titles") { search.open() }
         }
-        EpisodeFilterMenu(filter: $query.filter, inListHeader: true)
+        EpisodeFilterMenu(hidesPlayed: $query.hidesPlayed, inListHeader: true)
     }
 
     @ViewBuilder private var feedStatus: some View {
@@ -530,7 +530,7 @@ struct CollectionEpisodes: View {
             .toolbar {
                 if !rows.isEmpty {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        EpisodeSearchActions(search: $search, filter: $query.filter)
+                        EpisodeSearchActions(search: $search, hidesPlayed: $query.hidesPlayed)
                     }
                 }
             }

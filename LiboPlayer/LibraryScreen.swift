@@ -15,14 +15,6 @@ enum LibraryRoute: Hashable {
     case section(LibrarySection)
     case show(Show)
     case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
-
-    var filterKey: String? {
-        switch self {
-        case .show(let show): "show." + show.id
-        case .section(let section): "section." + section.rawValue
-        case .episode, .homeSection: nil
-        }
-    }
 }
 
 private extension View {
@@ -82,7 +74,6 @@ struct LibraryScreen: View {
     @State private var signInAfterProfile = false
     @State private var archiveError: String?
     @State private var archiveRetry = 0
-    @State private var filters: [LibraryTab: [String: EpisodeQuery]] = [:]
     @State private var showSearch = ""
     @State private var catalogSearch = ""
 
@@ -112,7 +103,6 @@ struct LibraryScreen: View {
                 path = []
                 libraryPath = []
                 searchPath = []
-                filters = [:]
                 catalogSearch = ""
                 showSearch = ""
                 showingProfile = false
@@ -242,14 +232,6 @@ struct LibraryScreen: View {
         }
     }
 
-    private func episodeQuery(for tab: LibraryTab, key: String) -> Binding<EpisodeQuery> {
-        Binding(get: { filters[tab]?[key] ?? EpisodeQuery() }, set: { query in
-            let stored = query == EpisodeQuery() ? nil : query
-            guard filters[tab]?[key] != stored else { return }
-            filters[tab, default: [:]][key] = stored
-        })
-    }
-
     private func screen(for item: LibraryTab) -> some View {
         let header = TabHeader(title: item.title, isSignedIn: library.isSignedIn) {
             if library.isSignedIn { showingProfile = true }
@@ -265,8 +247,10 @@ struct LibraryScreen: View {
                     case .homeSection(let section):
                         HomePage(section: section, navigate: { path.append($0) })
                     case .show(let show):
-                        ShowScreen(episodeQuery: episodeQuery(for: item, key: "show." + show.id), show: show) { episode, context in
-                            navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
+                        EpisodeQueryScope(key: "show." + show.id) { query in
+                            ShowScreen(episodeQuery: query, show: show) { episode, context in
+                                navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
+                            }
                         }
                     case .episode(let episode, let source, let context):
                         EpisodeDetails(episode: episode, source: source, context: context) { show in
@@ -277,17 +261,15 @@ struct LibraryScreen: View {
                             switch section {
                             case .following: followedShowsGrid
                             case .saved, .downloaded:
-                                CollectionEpisodes(query: episodeQuery(for: item, key: "section." + section.rawValue), section: section, openDetails: {
-                                    libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
-                                }, openShow: { libraryPath.append(.show($0)) })
+                                EpisodeQueryScope(key: "section." + section.rawValue) { query in
+                                    CollectionEpisodes(query: query, section: section, openDetails: {
+                                        libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
+                                    }, openShow: { libraryPath.append(.show($0)) })
+                                }
                             }
                         }.listScreenTitle(Text(section.title))
                     }
                 }
-        }
-        .onChange(of: navigationPath(for: item).wrappedValue) { previous, current in
-            let removed = Set(previous.compactMap(\.filterKey)).subtracting(current.compactMap(\.filterKey))
-            for key in removed { filters[item]?[key] = nil }
         }
     }
 
@@ -298,10 +280,13 @@ struct LibraryScreen: View {
                 HomePage(section: nil, tabHeader: header, navigate: { path.append($0) })
             } else { rootLoading(header) }
         case .library:
-            LibraryHome(header: header, query: episodeQuery(for: item, key: "library"), archiveError: archiveError, retryArchive: { archiveRetry += 1 },
-                        browseShows: browseShows,
-                        openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
-                        openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
+            EpisodeQueryScope(key: "library") { query in
+                LibraryHome(header: header, query: query, archiveError: archiveError, retryArchive: { archiveRetry += 1 },
+                            browseShows: browseShows,
+                            openDetails: { libraryPath.append(.episode($0, .latestEpisodes, context: $1)) },
+                            openSection: { libraryPath.append(.section($0)) }, openShow: { libraryPath.append(.show($0)) })
+            }
+            .id(library.storageOwner)
         case .search:
             if library.ready {
                 EpisodeSearchScreen(header: header, query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
@@ -376,6 +361,28 @@ private struct AllShowsScreen: View {
     }
 }
 
+private struct EpisodeQueryScope<Content: View>: View {
+    @State private var season: EpisodeQuery.Season?
+    @State private var title = ""
+    @AppStorage private var hidesPlayed: Bool
+    private let content: (Binding<EpisodeQuery>) -> Content
+
+    init(key: String, @ViewBuilder content: @escaping (Binding<EpisodeQuery>) -> Content) {
+        _hidesPlayed = AppStorage(wrappedValue: false, "episodes.hidePlayed." + key)
+        self.content = content
+    }
+
+    var body: some View {
+        content(Binding(get: {
+            EpisodeQuery(season: season, title: title, hidesPlayed: hidesPlayed)
+        }, set: { query in
+            season = query.season
+            title = query.title
+            if hidesPlayed != query.hidesPlayed { hidesPlayed = query.hidesPlayed }
+        }))
+    }
+}
+
 private struct ShowScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Binding var episodeQuery: EpisodeQuery
@@ -401,7 +408,7 @@ private struct ShowScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show)
                     .labelStyle(.iconOnly)
-                EpisodeSearchActions(search: $search, filter: $episodeQuery.filter, canSearch: library.episodes[show.id] != nil)
+                EpisodeSearchActions(search: $search, hidesPlayed: $episodeQuery.hidesPlayed, canSearch: library.episodes[show.id] != nil)
                 Menu {
                     ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
                         Label("Share", systemImage: "square.and.arrow.up")

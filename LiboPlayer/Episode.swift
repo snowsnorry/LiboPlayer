@@ -151,11 +151,10 @@ struct ListeningHistory: Codable {
 }
 
 struct EpisodeQuery: Hashable {
-    enum Filter: CaseIterable, Hashable { case all, unplayed, played }
     enum Season: Hashable { case numbered(Int), other, latest }
     var season: Season? = nil
     var title = ""
-    var filter = Filter.all
+    var hidesPlayed = false
 
     func resolvedSeason(in episodes: [Episode]) -> Season? {
         guard season == .latest else { return season }
@@ -168,15 +167,11 @@ struct EpisodeQuery: Hashable {
     func results(in episodes: [Episode], isFinished: (Episode) -> Bool) -> [Episode] {
         let term = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let season = resolvedSeason(in: episodes)
-        if season == nil && filter == .all && term.isEmpty { return episodes }
+        if season == nil && !hidesPlayed && term.isEmpty { return episodes }
         return episodes.filter { episode in
             if let season, season != (episode.season.map(Season.numbered) ?? .other) { return false }
             guard term.isEmpty || episode.name.localizedStandardContains(term) else { return false }
-            switch filter {
-            case .all: return true
-            case .unplayed: return !isFinished(episode)
-            case .played: return isFinished(episode)
-            }
+            return !hidesPlayed || !isFinished(episode)
         }
     }
 }

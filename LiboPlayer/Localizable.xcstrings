@@ -392,22 +392,22 @@
         }
       }
     },
-    "Couldn’t Load Episodes" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось загрузить выпуски"
-          }
-        }
-      }
-    },
     "Couldn’t confirm that you follow “%@”. You can retry the transfer from your profile." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось подтвердить, что подкаст «%@» добавлен в избранное. Перенос можно повторить из профиля."
+          }
+        }
+      }
+    },
+    "Couldn’t Load Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить выпуски"
           }
         }
       }
@@ -742,7 +742,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спрятать прослушанное"
+            "value" : "Спрятать прослушанные"
           }
         }
       }
@@ -896,6 +896,7 @@
       }
     },
     "Listening status" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -1298,6 +1299,7 @@
       }
     },
     "Played" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {

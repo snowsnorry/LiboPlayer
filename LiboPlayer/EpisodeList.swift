@@ -144,29 +144,33 @@ private struct ShowHeader: View {
 
 struct EpisodeSearchActions: View {
     @Binding var search: CatalogSearchSession
-    @Binding var filter: EpisodeQuery.Filter
+    @Binding var hidesPlayed: Bool
     var canSearch = true
 
     var body: some View {
         if canSearch && !search.isPresented {
             CatalogSearchButton(prompt: "Search episode titles") { search.open() }
         }
-        EpisodeFilterMenu(filter: $filter)
+        EpisodeFilterMenu(hidesPlayed: $hidesPlayed)
     }
 }
 
 struct EpisodeFilterMenu: View {
-    @Binding var filter: EpisodeQuery.Filter
+    @Binding var hidesPlayed: Bool
     var inListHeader = false
 
     var body: some View {
         Menu {
-            Picker("Listening status", selection: $filter) {
-                ForEach(EpisodeQuery.Filter.allCases, id: \.self) { filter in
-                    Text(filter.title).tag(filter)
+            Button {
+                hidesPlayed.toggle()
+            } label: {
+                Label {
+                    Text("Hide Played Episodes")
+                } icon: {
+                    hidesPlayed ? Image(systemName: "checkmark") : Image(.menuCheckmarkSpace)
                 }
             }
-            .pickerStyle(.inline)
+            .accessibilityAddTraits(hidesPlayed ? .isSelected : [])
         } label: {
             icon.opacity(inListHeader ? 0 : 1)
                 .contentShape(.rect)
@@ -179,13 +183,13 @@ struct EpisodeFilterMenu: View {
             }
         }
         .accessibilityLabel("Filter episodes")
-        .accessibilityValue(Text(filter.title))
+        .accessibilityValue(hidesPlayed ? Text("Unplayed") : Text("All"))
     }
 
     private var icon: some View {
-        Label("Filter episodes", systemImage: filter == .all
-              ? "line.3.horizontal.decrease.circle"
-              : "line.3.horizontal.decrease.circle.fill")
+        Label("Filter episodes", systemImage: hidesPlayed
+              ? "line.3.horizontal.decrease.circle.fill"
+              : "line.3.horizontal.decrease.circle")
             .labelStyle(.iconOnly)
             .environment(\.symbolVariants, .none)
             .font(.title2)
@@ -510,16 +514,6 @@ private struct EpisodeDownloadRing: View {
         .accessibilityValue(download.fractionCompleted.map {
             Text($0, format: .percent.precision(.fractionLength(0)))
         } ?? Text(""))
-    }
-}
-
-private extension EpisodeQuery.Filter {
-    var title: LocalizedStringResource {
-        switch self {
-        case .all: "All"
-        case .unplayed: "Unplayed"
-        case .played: "Played"
-        }
     }
 }
 

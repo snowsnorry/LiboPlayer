@@ -81,7 +81,8 @@ struct PlaybackOrderChecks {
         precondition(pending.pendingMarks.isEmpty && pending.positions["Финал"] == 12)
         precondition(pending.isFinished("Финал", serverPlayed: true))
         precondition(!pending.isFinished("Финал", serverPlayed: false))
-        let partial = episode("История", show: "A", date: 20)
+        var partial = episode("История", show: "A", date: 20)
+        partial.season = 1
         let played = episode("Финал", show: "A", date: 10)
         let serverPlayed = episode("История науки", show: "B", date: 5)
         let episodes = [partial, played, serverPlayed]
@@ -90,19 +91,22 @@ struct PlaybackOrderChecks {
         }
         var query = EpisodeQuery()
         precondition(query.results(in: episodes, isFinished: finished) == episodes)
-        query.filter = .unplayed
+        query.hidesPlayed = true
         precondition(query.results(in: episodes, isFinished: finished) == [partial])
         precondition(history.resume(partial) == 83)
         query.title = "  ИСТОР  "
-        query.filter = .played
-        precondition(query.results(in: episodes, isFinished: finished) == [serverPlayed])
+        query.season = .numbered(1)
+        precondition(query.results(in: episodes, isFinished: finished) == [partial])
         history.finish(partial.id)
         precondition(history.resume(partial) == 0)
+        precondition(query.results(in: episodes, isFinished: finished).isEmpty)
+        query.hidesPlayed = false
+        precondition(query.results(in: episodes, isFinished: finished) == [partial])
+        query.season = nil
         precondition(query.results(in: episodes, isFinished: finished) == [partial, serverPlayed])
         history.markUnplayed(serverPlayed.id)
         history = try JSONDecoder().decode(ListeningHistory.self, from: JSONEncoder().encode(history))
-        precondition(query.results(in: episodes, isFinished: finished) == [partial])
-        query.filter = .unplayed
+        query.hidesPlayed = true
         precondition(query.results(in: episodes, isFinished: finished) == [serverPlayed])
         query.title = "missing"
         precondition(query.results(in: episodes, isFinished: finished).isEmpty)
