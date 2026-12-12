@@ -133,6 +133,24 @@ struct AccountProfileScreen: View {
     @State private var errorMessage: String?
 
     var body: some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            ZStack {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                    .onTapGesture { dismiss() }
+                    .accessibilityHidden(true)
+                profilePanel
+                    .frame(maxWidth: 500, maxHeight: 580)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+                    .padding(16)
+                    .accessibilityAction(.escape) { dismiss() }
+            }
+            .presentationBackground(.clear)
+        } else {
+            profilePanel
+        }
+    }
+
+    private var profilePanel: some View {
         AccountPanel(compactDetent: .custom(ProfilePanelHeight.self), close: { dismiss() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

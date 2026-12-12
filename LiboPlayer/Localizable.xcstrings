@@ -216,6 +216,16 @@
         }
       }
     },
+    "Already subscribed?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже есть подписка?"
+          }
+        }
+      }
+    },
     "Always active" : {
       "localizations" : {
         "ru" : {
@@ -244,6 +254,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вывод звука"
+          }
+        }
+      }
+    },
+    "Audioguide access required" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужен доступ к аудиогиду"
           }
         }
       }
@@ -1832,6 +1852,16 @@
         }
       }
     },
+    "Sign in" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти"
+          }
+        }
+      }
+    },
     "Sign in on iPhone" : {
       "comment" : "A link to sign in on iPhone.",
       "extractionState" : "stale",
@@ -2299,6 +2329,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет доступа к интернету. Проверьте подключение и попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "With a Libo/Libo+ subscription" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "По подписке Либо/Либо+"
           }
         }
       }

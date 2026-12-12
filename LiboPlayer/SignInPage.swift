@@ -125,7 +125,6 @@ struct SignInPage: View {
             do {
                 let sessionID = try await library.useCredential(credential)
                 didSignIn(sessionID)
-                dismiss()
             } catch {
                 if error as? LibraryError == .expired { pendingCredential = nil }
                 errorMessage = LibraryError.message(for: error)

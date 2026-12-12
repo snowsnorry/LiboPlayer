@@ -6,11 +6,13 @@ struct EpisodeDetails: View {
     let episode: Episode
     let source: QueueSource
     let context: EpisodeListContext?
+    let openAccount: (Episode) -> Void
     let openShow: (Show) -> Void
     @State private var summary: AttributedString?
     @State private var loadingDescription = false
 
     var body: some View {
+        let episode = library.currentEpisode(self.episode)
         let show = library.show(for: episode)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -25,7 +27,9 @@ struct EpisodeDetails: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                EpisodeDetailActions(episode: episode, source: source, context: context)
+                EpisodeDetailActions(episode: episode, source: source, context: context) {
+                    openAccount(episode)
+                }
                 if let summary {
                     Divider()
                     Text(summary)
@@ -48,7 +52,7 @@ struct EpisodeDetails: View {
                 }
             }
         }
-        .task(id: episode.id) { await loadDescription() }
+        .task(id: ObjectIdentifier(library.session)) { await loadDescription() }
     }
 
     private func loadDescription() async {
@@ -73,23 +77,27 @@ struct EpisodeDetails: View {
 
 private struct EpisodeDetailActions: View {
     @Environment(PodcastPlayer.self) private var player
+    @Environment(PodcastLibrary.self) private var library
     @ScaledMetric(relativeTo: .headline) private var buttonHeight: CGFloat = 48
     let episode: Episode
     let source: QueueSource
     let context: EpisodeListContext?
+    let openAccount: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    playbackButton
+                    primaryAction.fixedSize()
+                    if episode.locked { Spacer(minLength: 0) }
                     collectionButtons
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    playbackButton
+                    primaryAction
                     collectionButtons
                 }
             }
+            if episode.locked { accountButton }
             if player.isFinished(episode) {
                 Label {
                     Text(LocalizedStringResource("episode.status.played", defaultValue: "Played"))
@@ -102,9 +110,47 @@ private struct EpisodeDetailActions: View {
         }
     }
 
-    private var playbackButton: some View {
-        EpisodePlaybackButton(episode: episode, source: source, following: { player.catalogContinuation(after: episode, from: source, context: context) }, prominentHeight: max(44, buttonHeight))
-            .fixedSize()
+    private var accessLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill").foregroundStyle(.secondary)
+            if episode.duration.isFinite, episode.duration > 0 {
+                Text(Duration.seconds(ceil(episode.duration / 60) * 60),
+                     format: .units(allowed: [.hours, .minutes], width: .narrow))
+                Text("·").accessibilityHidden(true)
+            }
+            Text(episode.access == .guide ? "Audioguide access required" : "With a Libo/Libo+ subscription")
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var accountButton: some View {
+        Button(action: openAccount) {
+            HStack(spacing: 5) {
+                if !library.isSignedIn || library.needsReauthentication {
+                    if episode.access != .guide {
+                        Text("Already subscribed?").foregroundStyle(.primary)
+                    }
+                    Text("Sign in").fontWeight(.semibold).foregroundStyle(.tint)
+                } else {
+                    Text(episode.access == .guide ? "Account" : "Manage subscription")
+                        .fontWeight(.semibold).foregroundStyle(.tint)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var primaryAction: some View {
+        if episode.locked {
+            accessLabel
+        } else {
+            EpisodePlaybackButton(episode: episode, source: source, following: {
+                player.catalogContinuation(after: episode, from: source, context: context)
+            }, prominentHeight: max(44, buttonHeight))
+        }
     }
 
     private var collectionButtons: some View {

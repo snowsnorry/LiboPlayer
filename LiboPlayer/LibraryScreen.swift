@@ -19,7 +19,7 @@ enum LibraryRoute: Hashable {
 }
 
 private extension View {
-    @ViewBuilder func signInDialog<Dialog: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void,
+    @ViewBuilder func accountDialog<Dialog: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void,
                                                    @ViewBuilder content: @escaping () -> Dialog) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
@@ -70,9 +70,9 @@ struct LibraryScreen: View {
     @State private var searchPath = [LibraryRoute]()
     @State private var completedLoginSession: String?
     @State private var guestOfferSession: String?
-    @State private var login = false
-    @State private var showingProfile = false
-    @State private var signInAfterProfile = false
+    @State private var showingAccount = false
+    @State private var showingLogin = false
+    @State private var accountEpisode: Episode?
     @State private var archiveError: String?
     @State private var archiveRetry = 0
     @State private var showSearch = ""
@@ -100,28 +100,22 @@ struct LibraryScreen: View {
                 await library.loadHomeItems(history: player.history)
             }
             .onChange(of: library.storageOwner) {
-                tab = .home
-                path = []
-                libraryPath = []
-                searchPath = []
+                // Only an in-place login may carry the visible episode across accounts.
+                let keepEpisode = accountEpisode != nil && library.isSignedIn
+                    && (showingLogin || completedLoginSession == library.currentCredential?.sessionID)
+                if !keepEpisode {
+                    tab = .home
+                    showingAccount = false
+                }
+                for item in LibraryTab.allCases where !keepEpisode || item != tab {
+                    navigationPath(for: item).wrappedValue = []
+                }
                 showSearch = ""
                 searchTabShowQuery = ""
-                showingProfile = false
                 player.useAccount()
             }
             .onChange(of: phase) { _, phase in if phase != .active { player.save(publish: player.playing) } }
             .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) { PlayerSheet().presentationDragIndicator(.visible) }
-            .sheet(isPresented: $showingProfile, onDismiss: {
-                if signInAfterProfile {
-                    signInAfterProfile = false
-                    login = library.needsReauthentication
-                }
-            }) {
-                AccountProfileScreen {
-                    signInAfterProfile = true
-                    showingProfile = false
-                }
-            }
             .sheet(isPresented: guestOfferPresented) {
                 if let session = guestOfferSession {
                     GuestLibraryOffer(name: library.profile?.name, transfer: {
@@ -135,12 +129,20 @@ struct LibraryScreen: View {
                     })
                 }
             }
-            .signInDialog(isPresented: $login, onDismiss: {
+            .accountDialog(isPresented: $showingAccount, onDismiss: {
+                accountEpisode = nil
                 guestOfferSession = completedLoginSession
                 completedLoginSession = nil
                 if !library.ready { Task { await library.refresh() } }
             }) {
-                SignInPage { completedLoginSession = $0 }
+                if showingLogin {
+                    SignInPage(didSignIn: finishLogin)
+                } else {
+                    AccountProfileScreen { showingLogin = true }
+                }
+            }
+            .onChange(of: accountEpisode.map { library.hasAccess(to: $0) }) { _, unlocked in
+                if unlocked == true { showingAccount = false }
             }
             .alert("Libo/Libo", isPresented: Binding(get: { library.message != nil || player.message != nil },
                    set: { if !$0 { library.message = nil; player.message = nil } })) {
@@ -152,7 +154,7 @@ struct LibraryScreen: View {
     private var guestOfferPresented: Binding<Bool> {
         Binding(get: {
             guard let guestOfferSession, library.currentCredential?.sessionID == guestOfferSession else { return false }
-            return library.hasGuestData && !login && !showingProfile && !player.expanded
+            return library.hasGuestData && !showingAccount && !player.expanded
                 && library.message == nil && player.message == nil
         }, set: { presented in
             if !presented { guestOfferSession = nil }
@@ -233,10 +235,27 @@ struct LibraryScreen: View {
         }
     }
 
+    private func openAccount(for episode: Episode? = nil) {
+        accountEpisode = episode
+        showingLogin = !library.isSignedIn || (episode != nil && library.needsReauthentication)
+        showingAccount = true
+    }
+
+    private func finishLogin(_ session: String) {
+        completedLoginSession = session
+        // The verified profile arrives before the refreshed catalog. Avoid flashing
+        // the profile for a subscriber while the episode's access is updating.
+        switch (accountEpisode?.access, library.profile?.membership) {
+        case (nil, _), (.subscription, .active), (.subscription, .permanent):
+            showingAccount = false
+        default:
+            showingLogin = false
+        }
+    }
+
     private func screen(for item: LibraryTab) -> some View {
         let header = TabHeader(title: item.title, isSignedIn: library.isSignedIn) {
-            if library.isSignedIn { showingProfile = true }
-            else { login = true }
+            openAccount()
         }
         return NavigationStack(path: navigationPath(for: item)) {
             tabRoot(for: item, header: header)
@@ -258,7 +277,7 @@ struct LibraryScreen: View {
                             }
                         }
                     case .episode(let episode, let source, let context):
-                        EpisodeDetails(episode: episode, source: source, context: context) { show in
+                        EpisodeDetails(episode: episode, source: source, context: context, openAccount: openAccount) { show in
                             navigationPath(for: item).wrappedValue.append(.show(show))
                         }
                     case .section(let section):

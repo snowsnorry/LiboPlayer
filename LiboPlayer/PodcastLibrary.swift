@@ -353,9 +353,14 @@ final class PodcastLibrary {
         entries[name] = entry
     }
 
+    func currentEpisode(_ episode: Episode) -> Episode {
+        var current = session.isAvailable ? session.withCurrentAccess(episode) : episode
+        if account == nil && current.access != nil { current.locked = true }
+        return current
+    }
+
     func hasAccess(to episode: Episode) -> Bool {
-        let current = session.isAvailable ? session.withCurrentAccess(episode) : episode
-        return !current.locked && (account != nil || current.access == nil)
+        !currentEpisode(episode).locked
     }
 
     func setSaved(_ saved: Bool, for episode: Episode) {

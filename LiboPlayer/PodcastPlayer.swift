@@ -336,7 +336,7 @@ final class PodcastPlayer {
                              context: EpisodeListContext? = nil) -> [Episode] {
         switch context {
         case .searchResults(let results), .orderedResults(let results):
-            return candidates(after: episode, from: source, in: results)
+            return candidates(after: episode, from: source, in: results.map(library.currentEpisode))
         default: break
         }
         let rows: [Episode]
