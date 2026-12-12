@@ -207,7 +207,6 @@ struct EpisodeListRow: View {
     let rows: [Episode]
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
-    @State private var summary: AttributedString?
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var statusHeight: CGFloat = 12
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -235,10 +234,15 @@ struct EpisodeListRow: View {
                     Text(episode.name)
                         .font(.body.weight(started ? .regular : .semibold))
                         .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(played ? .secondary : .primary)
                     if library.unavailableIDs.contains(episode.id) { Text("Unavailable").font(.caption).foregroundStyle(.secondary) }
-                    if case .show = source, let summary {
-                        Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    if case .show = source, let summary = episode.description.flatMap(StudioDescription.readableText) {
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
@@ -258,10 +262,6 @@ struct EpisodeListRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .task(id: episode.description) {
-            guard case .show = source else { return }
-            summary = episode.description.flatMap(StudioDescription.readableText)
-        }
         .accessibilityHint("Open episode details")
         .overlay(alignment: .bottomLeading) {
             EpisodePlaybackButton(episode: episode, source: source, following: { player.candidates(after: episode, from: source, in: rows) })
