@@ -21,6 +21,13 @@ struct StudioHome: Codable {
     struct Selection: Identifiable, Codable {
         let id, title: String
         let episodeIDs: [String]
+        var artwork: String? = nil
+
+        func commonShow(in items: [String: Episode], resolve: (Episode) -> Show?) -> Show? {
+            guard let id = episodeIDs.first, let first = items[id], !first.showID.isEmpty,
+                  episodeIDs.dropFirst().allSatisfy({ items[$0]?.showID == first.showID }) else { return nil }
+            return resolve(first)
+        }
     }
 
     struct Investigation: Identifiable, Codable {
@@ -126,7 +133,7 @@ enum StudioPayload {
                   let title = text(row["name"]) else { return nil }
             var seen = Set<String>()
             let ids = (row["listing"] as? [Row] ?? []).compactMap { identifier($0["item"]) }.filter { seen.insert($0).inserted }
-            return StudioHome.Selection(id: id, title: title, episodeIDs: ids)
+            return StudioHome.Selection(id: id, title: title, episodeIDs: ids, artwork: text(row["pic"]))
         }
         result.investigations = rows("seasons").compactMap { row in
             guard row["active"] as? Bool != false, let id = identifier(row["id"]), let title = text(row["name"]),

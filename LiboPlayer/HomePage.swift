@@ -32,10 +32,10 @@ struct HomePage: View {
     }
 
     private var shelves: some View {
-        LazyVStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 24) {
             episodeShelf(.listening)
             ForEach(home.selections) { selection in
-                episodeShelf(.selection(selection.id), selection: selection)
+                premiere(selection)
             }
             episodeShelf(.editors)
             if !home.investigations.isEmpty {
@@ -53,7 +53,7 @@ struct HomePage: View {
                     }
                 }
             }
-            header(.allShows, count: library.shows.count)
+            header(.allShows, count: library.shows.count).padding(.horizontal)
         }
         .padding(.vertical, 12)
     }
@@ -92,15 +92,15 @@ struct HomePage: View {
         return List {
             ForEach(episodes) { row($0, in: episodes) }
             if case .selection(let id) = section, let selection = home.selections.first(where: { $0.id == id }) {
-                itemStatus(selection, inShelf: false)
+                itemStatus(selection)
             }
         }
         .listStyle(.plain)
         .modifier(EpisodeListAnimation(ids: episodes.map(\.id)))
     }
 
-    private func row(_ episode: Episode, in rows: [Episode]) -> some View {
-        EpisodeListRow(episode: episode, source: .home, rows: rows, openShow: { navigate(.show($0)) }) {
+    private func row(_ episode: Episode, in rows: [Episode], layout: EpisodeListRow.Layout = .list) -> some View {
+        EpisodeListRow(episode: episode, source: .home, rows: rows, layout: layout, openShow: { navigate(.show($0)) }) {
             details(episode, rows)
         }
     }
@@ -109,66 +109,39 @@ struct HomePage: View {
         navigate(.episode(episode, .home, context: .orderedResults(rows.map(\.offlineMetadata))))
     }
 
-    @ViewBuilder private func itemStatus(_ selection: StudioHome.Selection, inShelf: Bool) -> some View {
-        let needsRetry = selection.episodeIDs.contains(where: library.missingHomeItems.contains)
-        if needsRetry || selection.episodeIDs.contains(where: { library.homeItems[$0] == nil }) {
-            let status = Group {
-                if needsRetry {
-                    Button("Retry Loading Episodes") { Task { await library.loadHomeItems(history: player.history) } }
-                } else { ProgressView() }
-            }
-            if inShelf {
-                // Match a loaded card so resolving a selection cannot move the links below it.
-                VStack(spacing: 5) {
-                    status.frame(width: cardWidth, height: cardWidth)
-                    episodeTitle(" ", reservesSpace: true).hidden()
-                }
-            } else {
-                status.padding(.horizontal)
-            }
+    @ViewBuilder private func itemStatus(_ selection: StudioHome.Selection) -> some View {
+        if selection.episodeIDs.contains(where: library.missingHomeItems.contains) {
+            Button("Retry Loading Episodes") { Task { await library.loadHomeItems(history: player.history) } }
+                .padding(.horizontal)
+        } else if selection.episodeIDs.contains(where: { library.homeItems[$0] == nil }) {
+            ProgressView().frame(maxWidth: .infinity)
         }
     }
 
-    private func episodeTitle(_ title: String, reservesSpace: Bool) -> some View {
-        Text(title).font(.subheadline.weight(.semibold))
-            .lineLimit(2, reservesSpace: reservesSpace)
-            .multilineTextAlignment(.leading)
+    @ViewBuilder private func premiere(_ selection: StudioHome.Selection) -> some View {
+        let section = HomeSection.selection(selection.id)
+        let episodes = rows(for: section)
+        if !selection.episodeIDs.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                header(section, count: selection.episodeIDs.count, selection: selection)
+                ForEach(episodes) { episode in
+                    Divider()
+                    row(episode, in: episodes, layout: .premiere)
+                }
+                itemStatus(selection)
+            }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal)
+        }
     }
 
-    @ViewBuilder private func episodeShelf(_ section: HomeSection, selection: StudioHome.Selection? = nil) -> some View {
+    @ViewBuilder private func episodeShelf(_ section: HomeSection) -> some View {
         let episodes = rows(for: section)
-        let total = selection?.episodeIDs.count ?? episodes.count
-        if total > 0 {
-            shelf(section, count: total) {
-                rail {
-                    ForEach(episodes) { episode in
-                        let artwork = episode.artwork ?? library.show(for: episode)?.artwork
-                            ?? player.currentShow.flatMap { $0.id == episode.showID ? $0.artwork : nil }
-                        VStack(alignment: .leading, spacing: 5) {
-                            ZStack(alignment: .bottomTrailing) {
-                                Button { details(episode, episodes) } label: {
-                                    Cover(artwork: artwork, radius: 10)
-                                }.accessibilityLabel(episode.name)
-                                if section == .listening {
-                                    Button {
-                                        player.toggle(episode, from: .home, following: player.candidates(after: episode, from: .home, in: episodes))
-                                    } label: {
-                                        Image(systemName: player.current?.id == episode.id && player.playing ? "pause.circle.fill" : "play.circle.fill")
-                                            .font(.title).symbolRenderingMode(.palette).foregroundStyle(.white, .purple)
-                                            .frame(width: 44, height: 44)
-                                    }.accessibilityLabel(player.current?.id == episode.id && player.playing ? Text("Pause") : Text("Play"))
-                                }
-                            }
-                            if section == .listening, episode.duration > 0 {
-                                ProgressView(value: min(player.playbackPosition(for: episode) / episode.duration, 1))
-                                    .tint(.purple)
-                            }
-                            Button { details(episode, episodes) } label: {
-                                episodeTitle(episode.name, reservesSpace: selection != nil)
-                            }
-                        }.frame(width: cardWidth)
-                    }
-                    if let selection { itemStatus(selection, inShelf: true) }
+        if !episodes.isEmpty {
+            shelf(section, count: episodes.count) {
+                EpisodeCarousel(weekly: section == .weekly, episodes: episodes) { episode in
+                    row(episode, in: episodes, layout: section == .weekly ? .weekly : .carousel)
                 }
             }
         }
@@ -199,21 +172,75 @@ struct HomePage: View {
 
     private func shelf<Content: View>(_ section: HomeSection, count: Int, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            header(section, count: count)
+            header(section, count: count).padding(.horizontal)
             content()
         }
     }
 
-    private func header(_ section: HomeSection, count: Int) -> some View {
+    private func header(_ section: HomeSection, count: Int, selection: StudioHome.Selection? = nil) -> some View {
         let title = section.title(in: home)
-        return Button { navigate(.homeSection(section)) } label: {
+        return Button {
+            if let show = selection?.commonShow(in: library.homeItems, resolve: library.show(for:)) {
+                navigate(.show(show))
+            } else {
+                navigate(.homeSection(section))
+            }
+        } label: {
             HStack(spacing: 8) {
+                if let selection { Cover(artwork: selection.artwork, radius: 8).frame(width: 76) }
                 if section == .allShows { Image(systemName: "square.grid.2x2").foregroundStyle(.tint) }
                 CountedHeading(title: title, count: count)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).padding(.horizontal)
+        }.buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: "\(title), \(count)")).accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct EpisodeCarousel<Card: View>: View {
+    let weekly: Bool
+    let episodes: [Episode]
+    @ViewBuilder let card: (Episode) -> Card
+
+    private var limit: ViewAlignedScrollTargetBehavior.LimitBehavior {
+        if #available(iOS 18, *) { return .alwaysByOne }
+        return .always
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(episodes) { episode in
+                        card(episode)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                cardWidth(available: width)
+                            }
+                    }
+                }
+                .scrollTargetLayout()
+                // Allow the last page to snap to the same leading inset as the first.
+                Color.clear.frame(height: 1)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        let stride = cardWidth(available: width) + 12
+                        guard CGFloat(episodes.count) * stride > width + 12 else { return 0 }
+                        return (width + 12).truncatingRemainder(dividingBy: stride)
+                    }
+            }
+        }
+        .safeAreaPadding(.horizontal, 16)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: limit))
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func cardWidth(available: CGFloat) -> CGFloat {
+        if weekly { return min(300, (available + 32) * 0.62) }
+        if episodes.count == 1 { return available }
+        let columns = min(episodes.count, max(1, Int((available + 12) / 340)))
+        // The next cover starts 32 points before the screen edge, including the 16-point margin.
+        let preview: CGFloat = episodes.count > columns ? 28 : 0
+        return max(0, (available - preview - 12 * CGFloat(columns - 1)) / CGFloat(columns))
     }
 }
 

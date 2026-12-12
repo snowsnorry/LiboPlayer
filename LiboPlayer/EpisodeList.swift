@@ -199,92 +199,54 @@ struct EpisodeFilterMenu: View {
 }
 
 struct EpisodeListRow: View {
+    enum Layout { case list, carousel, premiere, weekly }
+
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
     let source: QueueSource
     let rows: [Episode]
+    var layout: Layout = .list
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var statusHeight: CGFloat = 12
+    @State private var coverColor: Color?
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var showsMenu: Bool { isPad || layout == .weekly }
+    private var secondaryColor: Color { layout == .weekly ? .white.opacity(0.82) : .secondary }
     private var rowInsets: EdgeInsets {
+        guard layout == .list else { return EdgeInsets() }
         let horizontal: CGFloat = isPad ? 24 : 16
         let vertical: CGFloat = isPad ? 10 : 19
         return EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
     }
-    private let coverSize: CGFloat = 76
+    private var coverSize: CGFloat {
+        switch layout {
+        case .list: 76
+        case .carousel: 90
+        case .premiere, .weekly: 0
+        }
+    }
     private let spacing: CGFloat = 12
 
     var body: some View {
-        let played = player.isFinished(episode)
-        let started = played || player.history.hasStarted(episode)
-        let saved = library.isSaved(episode.id)
-        let downloaded = library.collection.localURL(episode.id) != nil
-        let download = library.collection.downloadsInProgress[episode.id]
         let show = library.show(for: episode)
-        Button(action: openDetails) {
-            HStack(alignment: .top, spacing: spacing) {
-                Cover(artwork: episode.artwork ?? show?.artwork, radius: 8)
-                    .frame(width: coverSize)
-                VStack(alignment: .leading, spacing: 4) {
-                    metadata(openShow == nil ? nil : show, played: played)
-                    Text(episode.name)
-                        .font(.body.weight(started ? .regular : .semibold))
-                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(played ? .secondary : .primary)
-                    if library.unavailableIDs.contains(episode.id) { Text("Unavailable").font(.caption).foregroundStyle(.secondary) }
-                    if case .show = source, let summary = episode.description.flatMap(StudioDescription.readableText) {
-                        Text(summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        if saved { statusIcon("bookmark.fill", height: statusHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.saved", defaultValue: "Saved"))) }
-                        if let download { EpisodeDownloadRing(download: download) }
-                        else if downloaded {
-                            statusIcon("arrow.down.circle.fill", height: statusHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.downloaded", defaultValue: "Downloaded")))
-                        }
-                        if isPad { Color.clear.frame(width: 44, height: 1).accessibilityHidden(true) }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-                }
-            }
-            .padding(rowInsets)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Open episode details")
-        .overlay(alignment: .bottomLeading) {
-            EpisodePlaybackButton(episode: episode, source: source, following: { player.candidates(after: episode, from: source, in: rows) })
-                .padding(.leading, coverSize + spacing)
-                .padding(rowInsets)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if isPad {
-                Menu {
-                    episodeActions
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: statusHeight, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel("More")
-                .accessibilityValue(Text(verbatim: episode.name))
-                .padding(rowInsets)
+        let artwork = episode.artwork ?? show?.artwork ?? player.currentShow.flatMap { $0.id == episode.showID ? $0.artwork : nil }
+        let played = player.isFinished(episode)
+        Group {
+            if layout == .weekly {
+                content(show: show, artwork: artwork, played: played)
+                    .padding(16)
+                    .environment(\.colorScheme, .dark)
+                    .background(coverColor ?? Color(white: 0.22), in: RoundedRectangle(cornerRadius: 20))
+                    .onChange(of: artwork) { coverColor = nil }
+            } else {
+                content(show: show, artwork: artwork, played: played)
+                    .opacity(played ? 0.75 : 1)
             }
         }
-        .opacity(played ? 0.75 : 1)
         .contentShape(Rectangle())
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
         .contextMenu { episodeActions }
@@ -298,6 +260,112 @@ struct EpisodeListRow: View {
             EpisodeSaveButton(episode: episode).labelStyle(.iconOnly)
         }
         .listRowInsets(EdgeInsets())
+    }
+
+    private func content(show: Show?, artwork: String?, played: Bool) -> some View {
+        Button(action: openDetails) {
+            HStack(alignment: .top, spacing: spacing) {
+                if coverSize > 0 {
+                    Cover(artwork: artwork, radius: 8).frame(width: coverSize)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if layout == .weekly {
+                        Color.clear.aspectRatio(1 / 0.6, contentMode: .fit)
+                            .overlay {
+                                Cover(artwork: artwork, radius: 8) { image in
+                                    coverColor = WeeklyCoverColor.sample(image)
+                                }
+                            }
+                            .padding(.horizontal, -16)
+                            .padding(.bottom, 10)
+                    }
+                    if layout != .premiere {
+                        metadata(openShow == nil ? nil : show, played: played)
+                    }
+                    title(played: played)
+                    if layout == .weekly {
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(secondaryColor)
+                            .lineLimit(3, reservesSpace: true)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 4)
+                    } else if case .show = source, let text = episode.description.flatMap(StudioDescription.readableText) {
+                        Text(text)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Color.clear.frame(height: 44)
+                }
+            }
+            .padding(rowInsets)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Open episode details")
+        .overlay(alignment: .bottom) {
+            HStack(spacing: 4) {
+                EpisodePlaybackButton(episode: episode, source: source, following: {
+                    player.candidates(after: episode, from: source, in: rows)
+                }, onArtwork: layout == .weekly)
+                Spacer(minLength: 0)
+                status(played: played)
+                    .fixedSize()
+                if showsMenu {
+                    Menu { episodeActions } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: statusHeight, weight: .semibold))
+                            .foregroundStyle(secondaryColor)
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More")
+                    .accessibilityValue(Text(verbatim: episode.name))
+                }
+            }
+            .padding(.leading, coverSize > 0 ? coverSize + spacing : 0)
+            .padding(rowInsets)
+        }
+    }
+
+    private var summary: String {
+        guard let text = episode.description.flatMap(StudioDescription.readableText) else { return "" }
+        return String(text.characters).split(whereSeparator: { $0.isNewline }).joined(separator: " ")
+    }
+
+    @ViewBuilder private func title(played: Bool) -> some View {
+        let started = played || player.history.hasStarted(episode)
+        let lines = typeSize.isAccessibilitySize ? 4 : 2
+        let label = Text(episode.name)
+            .font(.body.weight(started ? .regular : .semibold))
+            .foregroundStyle(played ? secondaryColor : Color.primary)
+        Group {
+            if layout == .premiere { label }
+            else { label.lineLimit(lines, reservesSpace: layout == .weekly) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        if library.unavailableIDs.contains(episode.id) { Text("Unavailable").font(.caption).foregroundStyle(.secondary) }
+    }
+
+    private func status(played: Bool) -> some View {
+        HStack(spacing: 8) {
+            if layout == .premiere && played {
+                statusIcon("checkmark", height: playedMarkHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.played", defaultValue: "Played")))
+            }
+            if library.isSaved(episode.id) {
+                statusIcon("bookmark.fill", height: statusHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.saved", defaultValue: "Saved")))
+            }
+            if let download = library.collection.downloadsInProgress[episode.id] {
+                EpisodeDownloadRing(download: download)
+            } else if library.collection.localURL(episode.id) != nil {
+                statusIcon("arrow.down.circle.fill", height: statusHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.downloaded", defaultValue: "Downloaded")))
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(secondaryColor)
     }
 
     private var episodeActions: some View {
@@ -325,7 +393,8 @@ struct EpisodeListRow: View {
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(secondaryColor)
+        .lineLimit(layout == .list ? nil : 1)
     }
 }
 
@@ -427,6 +496,7 @@ struct EpisodePlaybackButton: View {
     let source: QueueSource
     var following: () -> [Episode]? = { nil }
     var prominentHeight: CGFloat? = nil
+    var onArtwork = false
 
     var body: some View {
         let isCurrent = player.current?.id == episode.id
@@ -448,21 +518,22 @@ struct EpisodePlaybackButton: View {
                 if hasProgress {
                     ProgressView(value: position, total: duration)
                         .progressViewStyle(.linear)
-                        .tint(.purple)
+                        .tint(onArtwork ? .white : .purple)
                         .frame(width: 26)
                         .accessibilityHidden(true)
                 }
                 if let remainingTime {
                     Text(remainingTime, format: .units(allowed: [.hours, .minutes], width: .narrow))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
             .font(prominentHeight == nil ? .subheadline.weight(.semibold) : .headline)
-            .foregroundStyle(episode.locked ? Color.secondary : Color.purple)
+            .foregroundStyle(onArtwork ? Color.white : (episode.locked ? Color.secondary : Color.purple))
             .padding(.horizontal, prominentHeight == nil ? 12 : 16)
             .padding(.vertical, 6)
             .frame(minWidth: prominentHeight, minHeight: prominentHeight)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .background(onArtwork ? Color.white.opacity(0.18) : Color(uiColor: .tertiarySystemFill), in: Capsule())
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }

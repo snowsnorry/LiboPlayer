@@ -20,7 +20,7 @@ private final class FixtureAPI: URLProtocol {
             body = #"""
             <script>let feeds=[{"id":"show","name":"Show","top":true,"url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
             <script>let fresh=[{"id":"first","feed":"show","createdAt":{"_seconds":210}},{"id":"second","feed":"show","createdAt":{"_seconds":200}},{"feed":"show","active":false,"createdAt":{"_seconds":500}}]</script>
-            <script>let customBlocks=[{"id":"new","name":"Changing title","listing":[{"item":"b"},{"item":"a"},{"item":"b"}]}]</script>
+            <script>let customBlocks=[{"id":"new","name":"Changing title","pic":"https://example.org/premiere.png","listing":[{"item":"b"},{"item":"a"},{"item":"b"}]}]</script>
             <script>let edChoice=[{"id":"paid","feed":"show","paid":true}]</script>
             <script>let seasons=[{"id":"investigation","name":"Investigation","feed":"show","season":4}]</script>
             <script>let tags=[{"id":"t","name":"Technology"},{"id":"t","name":"Technology"},{"id":"unused","name":"Hidden","active":false}]</script>
@@ -116,6 +116,7 @@ struct StudioSessionChecks {
         precondition(catalog.account == "123" && catalog.played == ["a"] && catalog.subscriptions["show"] == "sub")
         let home = session.home
         precondition(home.selections.first?.title == "Changing title" && home.selections.first?.episodeIDs == ["b", "a"])
+        precondition(home.selections.first?.artwork == "https://example.org/premiere.png")
         precondition(home.weekly.map(\.id) == ["second", "first"] && home.editors.first?.id == "paid")
         precondition(home.topIDs == ["show"] && home.investigations.first?.season == 4)
         let show = catalog.shows[0]
@@ -171,6 +172,14 @@ struct StudioSessionChecks {
         precondition(filled.map(\.season) == [10, 10, nil, 10, nil])
         let other = catalog.shows[1]
         let archives = [show.id: rows.sorted(by: Episode.precedes), other.id: try await session.episodes(for: other)]
+        let items = Dictionary(uniqueKeysWithValues: archives.values.flatMap { $0 }.map { ($0.id, $0) })
+        func premiereShow(_ ids: [String], shows: [Show] = catalog.shows) -> Show? {
+            StudioHome.Selection(id: "premiere", title: "Premiere", episodeIDs: ids)
+                .commonShow(in: items) { episode in shows.first { $0.id == episode.showID } }
+        }
+        precondition(premiereShow(["a", "c"]) == show && premiereShow(["d"]) == other)
+        precondition(premiereShow(["a", "d"]) == nil && premiereShow(["a", "missing"]) == nil)
+        precondition(premiereShow([]) == nil && premiereShow(["a"], shows: []) == nil)
         let updated = Show.recentlyUpdated(catalog.shows, archives: archives)
         precondition(updated.map(\.id) == [other.id, show.id] && updated.compactMap(\.lastEpisode) == [400, 300])
         precondition(Show.recentlyUpdated([show], archives: [show.id: []]).isEmpty)

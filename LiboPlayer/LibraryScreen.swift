@@ -429,22 +429,25 @@ private struct ShowScreen: View {
 struct Cover: View {
     let artwork: String?
     let radius: CGFloat
+    var onLoad: ((Image) -> Void)? = nil
     var body: some View {
         Rectangle().fill(.quaternary).aspectRatio(1, contentMode: .fit)
             .overlay {
-                CoverImage(url: artwork.flatMap(URL.init(string:))).id(artwork)
+                CoverImage(url: artwork.flatMap(URL.init(string:)), onLoad: onLoad).id(artwork)
             }.clipShape(RoundedRectangle(cornerRadius: radius)).accessibilityHidden(true)
     }
 }
 
 private struct CoverImage: View {
     let url: URL?
+    let onLoad: ((Image) -> Void)?
     @State private var retriedCancellation = false
 
     var body: some View {
         AsyncImage(url: url) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFill()
+                    .onAppear { onLoad?(image) }
             } else {
                 let cancelled = (phase.error as? URLError)?.code == .cancelled
                 Image(systemName: "waveform").foregroundStyle(.secondary)
