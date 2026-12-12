@@ -48,6 +48,38 @@ struct EpisodeCollectionChecks {
         try FileManager.default.removeItem(at: restored.localURL(episode.id)!)
         let repaired = EpisodeCollection(account: "one", root: root)
         precondition(repaired.downloaded.isEmpty && repaired.saved == [episode])
+        let second = Episode(id: "second", showID: show.id, name: "Second", published: 2, duration: 10,
+                             locked: false, played: false, artwork: nil)
+        for item in [episode, second] {
+            try audio.write(to: temp)
+            try repaired.install(temp, episode: item, show: show, extension: "mp3")
+        }
+        let downloads = repaired.downloaded.compactMap { repaired.localURL($0.id) }
+        precondition(downloads.count == 2)
+        // A failed index write must leave both files and the in-memory collection intact.
+        let indexURL = downloads[0].deletingLastPathComponent().appending(component: "index.json")
+        let indexData = try Data(contentsOf: indexURL)
+        try FileManager.default.removeItem(at: indexURL)
+        try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: false)
+        do {
+            try repaired.removeAllDownloads()
+            preconditionFailure("An unwritable index should prevent removal")
+        } catch {
+            precondition(repaired.downloadedCount == 2)
+            precondition(downloads.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        }
+        try FileManager.default.removeItem(at: indexURL)
+        try indexData.write(to: indexURL)
+        try repaired.prepareStaging()
+        let active = repaired.stagingDirectory.appending(component: "active")
+        try audio.write(to: active)
+        try repaired.removeAllDownloads()
+        try repaired.removeAllDownloads()
+        precondition(downloads.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        precondition(FileManager.default.fileExists(atPath: active.path))
+        let cleared = EpisodeCollection(account: "one", root: root)
+        precondition(cleared.downloadedCount == 0 && cleared.saved == [episode])
+        precondition(cleared.cachedShow(show.id) == show)
         // Previous versions also stored the studio record ID alongside each saved episode.
         let legacy = root.appending(path: "EpisodeCollections/guest/index.json")
         let legacyJSON = #"{"bookmarks":{"episode":{"record":"web-record","episode":{"id":"episode","showID":"show","name":"Episode","published":1,"duration":10,"locked":false,"played":false}}},"downloads":{},"shows":{}}"#

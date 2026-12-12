@@ -240,12 +240,26 @@ final class EpisodeCollection {
     }
 
     func removeDownload(_ id: String) throws {
-        guard let file = localURL(id) else { return }
+        try removeDownloads([id])
+    }
+
+    func removeAllDownloads() throws {
+        try removeDownloads(Array(index.downloads.keys))
+    }
+
+    private func removeDownloads(_ ids: [String]) throws {
+        let urls = ids.compactMap(localURL)
+        guard !urls.isEmpty else { return }
         var next = index
-        next.downloads[id] = nil
+        for id in ids { next.downloads[id] = nil }
         // Commit first: an interrupted removal is cleaned up on the next launch.
         try commit(next)
-        if files.fileExists(atPath: file.path) { try files.removeItem(at: file) }
+        var firstFailure: Error?
+        for url in urls where files.fileExists(atPath: url.path) {
+            do { try files.removeItem(at: url) }
+            catch { if firstFailure == nil { firstFailure = error } }
+        }
+        if let firstFailure { throw firstFailure }
     }
 
     private func commit(_ proposed: Index) throws {

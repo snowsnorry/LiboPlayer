@@ -20,8 +20,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             switch self {
             case .home(let section): section.title(in: library.home)
             case .latest: AppLocalization.string("Latest Episodes")
-            case .saved: AppLocalization.string("Saved")
-            case .downloaded: AppLocalization.string("Downloaded")
+            case .saved: AppLocalization.string(LibrarySection.saved.title)
+            case .downloaded: AppLocalization.string(LibrarySection.downloaded.title)
             case .show(let show): show.name
             }
         }

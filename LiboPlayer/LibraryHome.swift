@@ -190,9 +190,9 @@ enum LibrarySection: String, CaseIterable {
 
     var title: LocalizedStringResource {
         switch self {
-        case .following: "Following"
-        case .saved: "Saved"
-        case .downloaded: "Downloaded"
+        case .following: "Favorite Shows"
+        case .saved: "Saved Episodes"
+        case .downloaded: "Downloaded Episodes"
         }
     }
 
@@ -201,6 +201,32 @@ enum LibrarySection: String, CaseIterable {
         case .following: "heart"
         case .saved: "bookmark"
         case .downloaded: "arrow.down.circle"
+        }
+    }
+}
+
+struct EmptyFavoritesView: View {
+    let browseShows: () -> Void
+    var inFeed = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                if inFeed {
+                    Text("Add a show to your favorites to see its new episodes here.")
+                        .font(.body)
+                        .frame(maxWidth: 360)
+                } else {
+                    Text("No Favorite Shows")
+                }
+            } icon: {
+                Image(systemName: "heart").foregroundStyle(.secondary)
+            }
+        } actions: {
+            Button("Browse Shows", action: browseShows)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .padding(.top, 8)
         }
     }
 }
@@ -428,8 +454,7 @@ struct LibraryHome: View {
             if library.busy { ProgressView("Loading shows…") }
             else { Button("Load Shows") { Task { await library.refresh() } } }
         } else if library.subscriptions.isEmpty {
-            ContentUnavailableView { Label("No Followed Shows", systemImage: "heart") }
-                actions: { Button("Browse Shows", action: browseShows) }
+            EmptyFavoritesView(browseShows: browseShows, inFeed: true)
         } else if let archiveError {
             ContentUnavailableView { Label("Couldn’t Load Episodes", systemImage: "exclamationmark.circle") }
                 description: { Text(archiveError) }
@@ -512,28 +537,77 @@ struct ShowFollowButton: View {
 struct CollectionEpisodes: View {
     @Environment(PodcastLibrary.self) private var library
     @State private var search = CatalogSearchSession()
+    @State private var confirmingRemoval = false
     @Binding var query: EpisodeQuery
     let section: LibrarySection
     let openDetails: (Episode, EpisodeListContext) -> Void
     let openShow: (Show) -> Void
 
+    private var saved: Bool { section == .saved }
+
     var body: some View {
-        let saved = section == .saved
         let rows = saved ? library.savedEpisodes : library.collection.downloaded
         EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: $search, openShow: openShow, openDetails: openDetails)
             .overlay {
                 if rows.isEmpty {
-                    if saved { ContentUnavailableView("No Saved Episodes", systemImage: "bookmark") }
-                    else { ContentUnavailableView("No Downloaded Episodes", systemImage: "arrow.down.circle") }
-                }
-            }
-            .toolbar {
-                if !rows.isEmpty {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        EpisodeSearchActions(search: $search, hidesPlayed: $query.hidesPlayed)
+                    if saved {
+                        ContentUnavailableView("No Saved Episodes", systemImage: "bookmark",
+                                               description: Text("Save episodes you want to listen to later and they’ll appear here."))
+                    } else {
+                        ContentUnavailableView("No Downloaded Episodes", systemImage: "icloud.and.arrow.down",
+                                               description: Text("Download episodes to listen offline and they’ll appear here."))
                     }
                 }
             }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !rows.isEmpty && !search.isPresented {
+                        CatalogSearchButton(prompt: "Search episode titles") { search.open() }
+                    }
+                    Menu {
+                        HidePlayedButton(hidesPlayed: $query.hidesPlayed)
+                        Divider()
+                        Button(role: .destructive) {
+                            confirmingRemoval = true
+                        } label: {
+                            if saved { Label("Remove All from Saved", systemImage: "bookmark.slash") }
+                            else { Label("Delete All Downloads", systemImage: "trash") }
+                        }
+                        .tint(rows.isEmpty ? .gray : .red)
+                        .disabled(rows.isEmpty)
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                    }
+                }
+            }
+            .alert(saved ? Text("Remove all episodes from Saved?") : Text("Delete all downloads?"),
+                   isPresented: $confirmingRemoval) {
+                Button("Cancel", role: .cancel) {}
+                Button(role: .destructive, action: removeAll) {
+                    if saved { Text("Remove All") } else { Text("Delete All") }
+                }
+            } message: {
+                if saved {
+                    Text("Saved episodes will be removed from your library on all synced devices. Downloads will be kept.")
+                } else {
+                    Text("Downloaded episodes will be removed from this device. You can download them again if they’re available.")
+                }
+            }
+            .onChange(of: rows.isEmpty) { _, empty in
+                if empty {
+                    confirmingRemoval = false
+                    search.close(text: &query.title)
+                }
+            }
             .task(id: library.ready) { if saved { await library.checkSavedAvailability() } }
+    }
+
+    private func removeAll() {
+        if saved {
+            library.removeAllSavedEpisodes()
+        } else {
+            do { try library.collection.removeAllDownloads() }
+            catch { library.message = LibraryError.message(for: error) }
+        }
     }
 }

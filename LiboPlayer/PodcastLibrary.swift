@@ -317,14 +317,22 @@ final class PodcastLibrary {
 
     func writeAction(_ action: LibraryAction) {
         guard account != nil || action.playback == nil || (action.episode?.locked == false && action.episode?.access == nil) else { return }
+        writeActions([action])
+    }
+
+    private func writeActions(_ actions: [LibraryAction]) {
         do {
             guard let store else { throw LibraryError.unavailable }
-            let serverPlayed = account != nil && action.playback == .position && action.episode.map(wasPlayed) == true
-            let entry = try store.transaction {
-                try store.write(action, member: libraryMember, scope: "entries/" + dataScope, serverPlayed: serverPlayed)
+            let changes = try store.transaction {
+                try actions.map { action in
+                    let serverPlayed = account != nil && action.playback == .position && action.episode.map(wasPlayed) == true
+                    return try store.write(action, member: libraryMember, scope: "entries/" + dataScope, serverPlayed: serverPlayed)
+                }
             }
-            apply(entry, scope: dataScope)
-            queueCloudEntry?(entry, dataScope)
+            for entry in changes {
+                apply(entry, scope: dataScope)
+                queueCloudEntry?(entry, dataScope)
+            }
         } catch { message = LibraryError.message(for: error) }
     }
 
@@ -352,6 +360,15 @@ final class PodcastLibrary {
 
     func setSaved(_ saved: Bool, for episode: Episode) {
         writeAction(LibraryAction(episode: episode.offlineMetadata, bookmark: saved, show: show(for: episode)))
+    }
+
+    func removeAllSavedEpisodes() {
+        let removals = entries.values.compactMap { entry -> LibraryAction? in
+            guard var action = entry.value.winner?.action, action.savedEpisode != nil else { return nil }
+            action.bookmark = false
+            return action
+        }
+        writeActions(removals)
     }
 
     func toggleDownload(_ episode: Episode) async {

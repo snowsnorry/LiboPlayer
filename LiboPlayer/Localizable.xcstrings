@@ -116,6 +116,16 @@
         }
       }
     },
+    "Add a show to your favorites to see its new episodes here." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавьте подкаст в избранное — здесь появятся его новые выпуски"
+          }
+        }
+      }
+    },
     "Add Guest Library" : {
       "localizations" : {
         "ru" : {
@@ -508,6 +518,36 @@
         }
       }
     },
+    "Delete All" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить все"
+          }
+        }
+      }
+    },
+    "Delete All Downloads" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить все загрузки"
+          }
+        }
+      }
+    },
+    "Delete all downloads?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить все загрузки?"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "ru" : {
@@ -524,6 +564,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Загрузить"
+          }
+        }
+      }
+    },
+    "Download episodes to listen offline and they’ll appear here." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загружайте выпуски, чтобы слушать их без интернета. Они появятся здесь."
           }
         }
       }
@@ -546,6 +596,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Загруженные"
+          }
+        }
+      }
+    },
+    "Downloaded Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загруженные выпуски"
+          }
+        }
+      }
+    },
+    "Downloaded episodes will be removed from this device. You can download them again if they’re available." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загруженные выпуски будут удалены с этого устройства. Их можно будет загрузить снова, если они доступны."
           }
         }
       }
@@ -683,6 +753,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Фильтр выпусков"
+          }
+        }
+      }
+    },
+    "Favorite Shows" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Избранные подкасты"
           }
         }
       }
@@ -1106,6 +1186,16 @@
         }
       }
     },
+    "No Favorite Shows" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет избранных подкастов"
+          }
+        }
+      }
+    },
     "No Followed Shows" : {
       "localizations" : {
         "ru" : {
@@ -1361,6 +1451,36 @@
         }
       }
     },
+    "Remove All" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все"
+          }
+        }
+      }
+    },
+    "Remove all episodes from Saved?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все выпуски из сохранённых?"
+          }
+        }
+      }
+    },
+    "Remove All from Saved" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все из сохранённых"
+          }
+        }
+      }
+    },
     "Remove Download" : {
       "localizations" : {
         "ru" : {
@@ -1447,12 +1567,42 @@
         }
       }
     },
+    "Save episodes you want to listen to later and they’ll appear here." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохраняйте выпуски, которые хотите послушать позже. Они появятся здесь."
+          }
+        }
+      }
+    },
     "Saved" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сохранённые"
+          }
+        }
+      }
+    },
+    "Saved Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранённые выпуски"
+          }
+        }
+      }
+    },
+    "Saved episodes will be removed from your library on all synced devices. Downloads will be kept." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранённые выпуски будут убраны из медиатеки на всех синхронизированных устройствах. Загрузки сохранятся."
           }
         }
       }

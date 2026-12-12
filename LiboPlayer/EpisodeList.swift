@@ -155,22 +155,30 @@ struct EpisodeSearchActions: View {
     }
 }
 
+struct HidePlayedButton: View {
+    @Binding var hidesPlayed: Bool
+
+    var body: some View {
+        Button {
+            hidesPlayed.toggle()
+        } label: {
+            Label {
+                Text("Hide Played Episodes")
+            } icon: {
+                hidesPlayed ? Image(systemName: "checkmark") : Image(.menuCheckmarkSpace)
+            }
+        }
+        .accessibilityAddTraits(hidesPlayed ? .isSelected : [])
+    }
+}
+
 struct EpisodeFilterMenu: View {
     @Binding var hidesPlayed: Bool
     var inListHeader = false
 
     var body: some View {
         Menu {
-            Button {
-                hidesPlayed.toggle()
-            } label: {
-                Label {
-                    Text("Hide Played Episodes")
-                } icon: {
-                    hidesPlayed ? Image(systemName: "checkmark") : Image(.menuCheckmarkSpace)
-                }
-            }
-            .accessibilityAddTraits(hidesPlayed ? .isSelected : [])
+            HidePlayedButton(hidesPlayed: $hidesPlayed)
         } label: {
             icon.opacity(inListHeader ? 0 : 1)
                 .contentShape(.rect)

@@ -313,8 +313,7 @@ struct LibraryScreen: View {
     @ViewBuilder private var followedShowsGrid: some View {
         if !library.ready && library.followedShows.isEmpty { catalogLoading }
         else if library.followedShows.isEmpty {
-            ContentUnavailableView { Label("No Followed Shows", systemImage: "heart") }
-                actions: { Button("Browse Shows", action: browseShows) }
+            EmptyFavoritesView(browseShows: browseShows)
         } else {
             ScrollView {
                 ShowGrid(shows: library.followedShows.sorted(by: Show.alphabetical)) { libraryPath.append(.show($0)) }
