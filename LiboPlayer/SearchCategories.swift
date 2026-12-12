@@ -38,6 +38,44 @@ private struct CategoryStyle {
     }
 }
 
+private struct CategoryGrid: Layout {
+    let singleColumn: Bool
+    let isPad: Bool
+    private let spacing: CGFloat = 9
+
+    private func columns(for width: CGFloat) -> Int {
+        if singleColumn { return 1 }
+        if isPad { return max(1, Int((width + spacing) / (185 + spacing))) }
+        return 2
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let proposedWidth = proposal.width ?? .infinity
+        let width = proposedWidth.isFinite ? proposedWidth : subviews[0].sizeThatFits(.unspecified).width
+        let count = columns(for: width)
+        let cellWidth = max(0, (width + spacing) / CGFloat(count) - spacing)
+        let cellProposal = ProposedViewSize(width: cellWidth, height: nil)
+        let height = subviews.map { $0.sizeThatFits(cellProposal).height }.max() ?? 0
+        let rows = (subviews.count + count - 1) / count
+        return CGSize(width: width, height: CGFloat(rows) * (height + spacing) - spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let count = columns(for: bounds.width)
+        let rows = (subviews.count + count - 1) / count
+        let dx = (bounds.width + spacing) / CGFloat(count)
+        let dy = (bounds.height + spacing) / CGFloat(rows)
+        let cell = ProposedViewSize(width: max(0, dx - spacing), height: max(0, dy - spacing))
+        for (index, subview) in subviews.enumerated() {
+            let origin = CGPoint(x: bounds.minX + CGFloat(index % count) * dx,
+                                 y: bounds.minY + CGFloat(index / count) * dy)
+            subview.place(at: origin, anchor: .topLeading, proposal: cell)
+        }
+    }
+}
+
 struct SearchCategories: View {
     let categories: [StudioCategory]
     let navigate: (LibraryRoute) -> Void
@@ -51,16 +89,8 @@ struct SearchCategories: View {
         return categories.sorted { (ids.firstIndex(of: $0.id) ?? ids.count) < (ids.firstIndex(of: $1.id) ?? ids.count) }
     }
 
-    private var columns: [GridItem] {
-        if typeSize.isAccessibilitySize { return [GridItem(.flexible())] }
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return [GridItem(.adaptive(minimum: 185), spacing: 9)]
-        }
-        return Array(repeating: GridItem(.flexible(), spacing: 9), count: 2)
-    }
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 9) {
+        CategoryGrid(singleColumn: typeSize.isAccessibilitySize, isPad: UIDevice.current.userInterfaceIdiom == .pad) {
             card(AppLocalization.string("All Shows"), style: .all, route: .homeSection(.allShows))
             ForEach(ordered) { category in
                 card(category.name, style: .style(for: category.id), route: .category(category))
@@ -87,6 +117,7 @@ struct SearchCategories: View {
                 .padding(12)
                 .padding(.top, 40)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .background {
                 LinearGradient(colors: [style.top, style.bottom], startPoint: .top, endPoint: .bottom)
                     .overlay(alignment: .topTrailing) {
