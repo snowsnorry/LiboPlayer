@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct HomePage: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
     let section: HomeSection?
@@ -34,28 +35,32 @@ struct HomePage: View {
     private var shelves: some View {
         VStack(alignment: .leading, spacing: 24) {
             episodeShelf(.listening)
-            ForEach(home.selections) { selection in
-                premiere(selection)
+            if let cards = library.premieres.cards {
+                ForEach(cards) { card in premiere(card) }
+                remainingShelves
             }
-            episodeShelf(.editors)
-            if !home.investigations.isEmpty {
-                shelf(.investigations, count: home.investigations.count) {
-                    rail { ForEach(home.investigations) { investigationTile($0).frame(width: cardWidth) } }
-                }
+        }
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var remainingShelves: some View {
+        episodeShelf(.editors)
+        if !home.investigations.isEmpty {
+            shelf(.investigations, count: home.investigations.count) {
+                rail { ForEach(home.investigations) { investigationTile($0).frame(width: cardWidth) } }
             }
-            episodeShelf(.weekly)
-            if !topShows.isEmpty {
-                shelf(.top, count: topShows.count) {
-                    rail {
-                        ForEach(topShows) { show in
-                            tile(show.name, artwork: show.artwork) { navigate(.show(show)) }.frame(width: cardWidth)
-                        }
+        }
+        episodeShelf(.weekly)
+        if !topShows.isEmpty {
+            shelf(.top, count: topShows.count) {
+                rail {
+                    ForEach(topShows) { show in
+                        tile(show.name, artwork: show.artwork) { navigate(.show(show)) }.frame(width: cardWidth)
                     }
                 }
             }
-            header(.allShows, count: library.shows.count).padding(.horizontal)
         }
-        .padding(.vertical, 12)
+        header(.allShows, count: library.shows.count).padding(.horizontal)
     }
 
     @ViewBuilder private func detail(_ section: HomeSection) -> some View {
@@ -118,21 +123,21 @@ struct HomePage: View {
         }
     }
 
-    @ViewBuilder private func premiere(_ selection: StudioHome.Selection) -> some View {
+    private func premiere(_ card: PremiereBatch.Card) -> some View {
+        let selection = card.selection
         let section = HomeSection.selection(selection.id)
         let episodes = rows(for: section)
-        if !selection.episodeIDs.isEmpty {
-            PremiereCard(artwork: selection.artwork) { cover in
-                header(section, count: selection.episodeIDs.count, selection: selection, cover: cover)
-                ForEach(episodes) { episode in
-                    Divider()
-                    row(episode, in: episodes, layout: .premiere)
-                }
-                itemStatus(selection)
+        let background = card.tint?.premiereBackground(for: scheme) ?? Color(uiColor: .secondarySystemBackground)
+        return VStack(alignment: .leading, spacing: 10) {
+            header(section, count: episodes.count, card: card)
+            ForEach(episodes) { episode in
+                Divider()
+                row(episode, in: episodes, layout: .premiere)
             }
-            .id(selection.artwork)
-            .padding(.horizontal)
         }
+        .padding(16)
+        .background(background, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal)
     }
 
     @ViewBuilder private func episodeShelf(_ section: HomeSection) -> some View {
@@ -176,42 +181,32 @@ struct HomePage: View {
         }
     }
 
-    private func header(_ section: HomeSection, count: Int, selection: StudioHome.Selection? = nil,
-                        cover: Cover? = nil) -> some View {
+    private func header(_ section: HomeSection, count: Int, card: PremiereBatch.Card? = nil) -> some View {
         let title = section.title(in: home)
         return Button {
-            if let show = selection?.commonShow(in: library.homeItems, resolve: library.show(for:)) {
+            if let show = card?.selection.commonShow(in: library.homeItems, resolve: library.show(for:)) {
                 navigate(.show(show))
             } else {
                 navigate(.homeSection(section))
             }
         } label: {
             HStack(spacing: 8) {
-                if let cover { cover.frame(width: 76) }
+                if let card {
+                    if let image = card.image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 76, height: 76)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
+                    } else {
+                        Cover(artwork: nil, radius: 8).frame(width: 76)
+                    }
+                }
                 if section == .allShows { Image(systemName: "square.grid.2x2").foregroundStyle(.tint) }
                 CountedHeading(title: title, count: count)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: "\(title), \(count)")).accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct PremiereCard<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var tint: CoverTint?
-    let artwork: String?
-    @ViewBuilder let content: (Cover) -> Content
-
-    var body: some View {
-        let background = tint?.premiereBackground(for: scheme) ?? Color(uiColor: .secondarySystemBackground)
-        VStack(alignment: .leading, spacing: 10) {
-            content(Cover(artwork: artwork, radius: 8) { image in
-                tint = CoverTint.sample(image)
-            })
-        }
-        .padding(16)
-        .background(background, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 

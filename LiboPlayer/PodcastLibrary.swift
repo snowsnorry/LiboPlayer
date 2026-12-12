@@ -11,22 +11,33 @@ private extension LibraryAction {
 final class PodcastLibrary {
     private(set) var homeItems: [String: Episode] = [:]
     private(set) var missingHomeItems = Set<String>()
+    #if os(iOS)
+    private(set) var premieres = PremiereBatch(selections: [], cached: PremiereCache())
+    #endif
 
     func loadHomeItems(history: ListeningHistory) async {
         let source = session
         guard source.isAvailable else { return }
         let home = source.home
         var known = homeItems
-        for row in home.weekly + home.editors + savedEpisodes + collection.downloaded {
+        for row in savedEpisodes + collection.downloaded where known[row.id] == nil {
             known[row.id] = source.withCurrentAccess(row)
         }
-        let ids = Set(home.selections.flatMap(\.episodeIDs)).union(history.positions.keys)
+        for row in home.weekly + home.editors {
+            known[row.id] = source.withCurrentAccess(row)
+        }
+        let selectionIDs = Set(home.selections.flatMap(\.episodeIDs))
+        let ids = selectionIDs.union(history.positions.keys)
         for id in ids where known[id] == nil {
             if let cached = history.resumeEpisodes?[id] { known[id] = source.withCurrentAccess(cached) }
         }
         homeItems = known
         missingHomeItems = []
-        var remaining = ids.filter { known[$0] == nil }.makeIterator()
+        #if os(iOS)
+        premieres.update(items: known)
+        #endif
+        let ordered = Array(selectionIDs) + ids.subtracting(selectionIDs)
+        var remaining = ordered.filter { known[$0] == nil }.makeIterator()
         await withTaskGroup(of: (String, Episode?, Bool).self) { group in
             func enqueue(_ id: String) {
                 group.addTask {
@@ -41,6 +52,9 @@ final class PodcastLibrary {
             for await (id, row, removed) in group {
                 guard !Task.isCancelled, source === session else { group.cancelAll(); return }
                 if let row { homeItems[id] = row } else if removed { missingHomeItems.insert(id) }
+                #if os(iOS)
+                premieres.receive(id: id, row: row)
+                #endif
                 if let next = remaining.next() { enqueue(next) }
             }
         }
@@ -620,6 +634,10 @@ final class PodcastLibrary {
         pending.values.forEach { $0.cancel() }
         pending.removeAll()
         session = StudioSession()
+        #if os(iOS)
+        premieres.cancel()
+        premieres = PremiereBatch(selections: [], cached: PremiereCache())
+        #endif
         homeItems = [:]
         missingHomeItems = []
         if storageOwner != credential?.storageOwner || currentCredential?.sessionID != credential?.sessionID {
@@ -665,6 +683,10 @@ final class PodcastLibrary {
                 if active?.signedIn == true, generation == identityGeneration { needsReauthentication = true }
                 throw LibraryError.expired
             }
+            #if os(iOS)
+            let selections = candidate.home.selections
+            let cached = selections.isEmpty ? PremiereCache() : await PremiereCache.Disk.shared.read()
+            #endif
             try Task.checkCancellation()
             guard generation == identityGeneration else { throw CancellationError() }
             if let credential = candidate.credential, credential != saved { try credential.save() }
@@ -691,6 +713,11 @@ final class PodcastLibrary {
             offlineHome.weekly = offlineHome.weekly.map(\.offlineMetadata)
             watchCache.store(offlineHome, key: "home")
             watchCache.store(catalog, key: "catalog")
+            #elseif os(iOS)
+            premieres.cancel()
+            homeItems = cached.items(for: candidate.home, currentAccess: candidate.withCurrentAccess)
+            premieres = PremiereBatch(selections: selections, cached: cached)
+            premieres.start(items: homeItems)
             #endif
             shows = catalog.shows
             ready = true

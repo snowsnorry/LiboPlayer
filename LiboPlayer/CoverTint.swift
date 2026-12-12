@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-struct CoverTint {
+struct CoverTint: Codable, Equatable {
     private let hue: Double
 
     var weeklyBackground: Color {
