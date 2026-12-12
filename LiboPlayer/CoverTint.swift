@@ -1,11 +1,22 @@
 import SwiftUI
 import UIKit
 
-@MainActor
-enum WeeklyCoverColor {
+struct CoverTint {
+    private let hue: Double
+
+    var weeklyBackground: Color {
+        Color(hue: hue, saturation: 0.72, brightness: 0.31)
+    }
+
+    func premiereBackground(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(hue: hue, saturation: 0.50, brightness: 0.25)
+            : Color(hue: hue, saturation: 0.105, brightness: 0.995)
+    }
+
     // Sample the same image that Cover displays. Weight saturated pixels so that
     // white margins and black typography don't wash out the artwork's accent.
-    static func sample(_ image: Image) -> Color? {
+    @MainActor static func sample(_ image: Image) -> Self? {
         let side = 16
         let thumbnail = ImageRenderer(content: image.resizable().frame(width: 16, height: 16))
         guard let source = thumbnail.cgImage else { return nil }
@@ -25,6 +36,6 @@ enum WeeklyCoverColor {
             hues[bin] += saturation * saturation * brightness
         }
         guard let peak = hues.enumerated().max(by: { $0.element < $1.element }), peak.element > 1 else { return nil }
-        return Color(hue: Double(peak.offset) / Double(hues.count), saturation: 0.72, brightness: 0.31)
+        return Self(hue: Double(peak.offset) / Double(hues.count))
     }
 }

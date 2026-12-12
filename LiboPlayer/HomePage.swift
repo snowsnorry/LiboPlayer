@@ -122,16 +122,15 @@ struct HomePage: View {
         let section = HomeSection.selection(selection.id)
         let episodes = rows(for: section)
         if !selection.episodeIDs.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                header(section, count: selection.episodeIDs.count, selection: selection)
+            PremiereCard(artwork: selection.artwork) { cover in
+                header(section, count: selection.episodeIDs.count, selection: selection, cover: cover)
                 ForEach(episodes) { episode in
                     Divider()
                     row(episode, in: episodes, layout: .premiere)
                 }
                 itemStatus(selection)
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            .id(selection.artwork)
             .padding(.horizontal)
         }
     }
@@ -177,7 +176,8 @@ struct HomePage: View {
         }
     }
 
-    private func header(_ section: HomeSection, count: Int, selection: StudioHome.Selection? = nil) -> some View {
+    private func header(_ section: HomeSection, count: Int, selection: StudioHome.Selection? = nil,
+                        cover: Cover? = nil) -> some View {
         let title = section.title(in: home)
         return Button {
             if let show = selection?.commonShow(in: library.homeItems, resolve: library.show(for:)) {
@@ -187,13 +187,31 @@ struct HomePage: View {
             }
         } label: {
             HStack(spacing: 8) {
-                if let selection { Cover(artwork: selection.artwork, radius: 8).frame(width: 76) }
+                if let cover { cover.frame(width: 76) }
                 if section == .allShows { Image(systemName: "square.grid.2x2").foregroundStyle(.tint) }
                 CountedHeading(title: title, count: count)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: "\(title), \(count)")).accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct PremiereCard<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var tint: CoverTint?
+    let artwork: String?
+    @ViewBuilder let content: (Cover) -> Content
+
+    var body: some View {
+        let background = tint?.premiereBackground(for: scheme) ?? Color(uiColor: .secondarySystemBackground)
+        VStack(alignment: .leading, spacing: 10) {
+            content(Cover(artwork: artwork, radius: 8) { image in
+                tint = CoverTint.sample(image)
+            })
+        }
+        .padding(16)
+        .background(background, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 

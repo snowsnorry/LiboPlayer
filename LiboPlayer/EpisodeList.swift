@@ -282,7 +282,7 @@ struct EpisodeListRow: View {
                         Color.clear.aspectRatio(1 / 0.6, contentMode: .fit)
                             .overlay {
                                 Cover(artwork: artwork, radius: 8) { image in
-                                    coverColor = WeeklyCoverColor.sample(image)
+                                    coverColor = CoverTint.sample(image)?.weeklyBackground
                                 }
                             }
                             .padding(.horizontal, -16)
