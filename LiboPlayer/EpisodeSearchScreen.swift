@@ -44,7 +44,7 @@ struct EpisodeSearchScreen: View {
             }
             Section {
                 if request.term.isEmpty {
-                    if scope == .library {
+                    if isPhone && scope == .library {
                         Text("Search favorites, saved and downloaded episodes")
                             .font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
                     } else if library.ready {
@@ -78,7 +78,7 @@ struct EpisodeSearchScreen: View {
         }
         .overlayPreferenceValue(SearchBarBounds.self) { anchor in
             GeometryReader { viewport in
-                searchHeader(space: anchor.map { max(0, viewport[$0].minY) } ?? 0)
+                searchHeader(width: viewport.size.width, space: anchor.map { max(0, viewport[$0].minY) } ?? 0)
             }
         }
         .task(id: request) {
@@ -108,11 +108,26 @@ struct EpisodeSearchScreen: View {
     private var searchBarContent: some View {
         VStack(spacing: 0) {
             if phase != .idle || !isPhone { Color.clear.frame(height: fieldHeight) }
-            if phase != .idle { controls }
+            if phase == .submitted || (isPhone && phase == .editing) {
+                Group {
+                    if phase == .editing {
+                        Picker("Search Scope", selection: $scope) {
+                            Text("All Shows").tag(Scope.catalog)
+                            Text("Library").tag(Scope.library)
+                        }
+                        .pickerStyle(.segmented)
+                    } else {
+                        resultFilters
+                    }
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .padding(.bottom, 6)
+            }
         }
     }
 
-    private func searchHeader(space: CGFloat) -> some View {
+    private func searchHeader(width: CGFloat, space: CGFloat) -> some View {
         let expanded = isPhone && phase == .idle
         let travel: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.22)
         return VStack(spacing: 0) {
@@ -126,15 +141,17 @@ struct EpisodeSearchScreen: View {
                     .allowsHitTesting(expanded && space > 0)
                     .accessibilityHidden(!expanded || space <= 0)
             }
-            searchField
+            searchField(width: width)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldHeight = $0 }
         }
         .frame(maxWidth: .infinity)
         .animation(travel, value: expanded)
     }
 
-    private var searchField: some View {
-        HStack(spacing: 8) {
+    private func searchField(width: CGFloat) -> some View {
+        let compact = width < 500
+        let scopeWidth = compact ? CGFloat(100) : max(254, (width - 44) * 0.35)
+        return HStack(spacing: isPhone ? 8 : 12) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField("Shows and Episodes", text: $query,
@@ -143,7 +160,14 @@ struct EpisodeSearchScreen: View {
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .onSubmit {
-                        if !term.isEmpty { phase = .submitted }
+                        guard !term.isEmpty else { return }
+                        phase = .submitted
+                        if !isPhone { focused = false }
+                    }
+                    .onChange(of: query) {
+                        guard !isPhone else { return }
+                        phase = .editing
+                        if term.isEmpty { filter = .top }
                     }
                     .onChange(of: focused) {
                         if focused { phase = .editing }
@@ -173,18 +197,21 @@ struct EpisodeSearchScreen: View {
             }
             .padding(.leading, 12)
             .padding(.trailing, 4)
-            .frame(minHeight: 44)
-            .background {
-                if #available(iOS 26, *), phase != .idle {
-                    Color.clear.glassEffect(.regular, in: Capsule())
-                } else {
-                    RoundedRectangle(cornerRadius: phase == .idle ? 14 : 24)
-                        .fill(Color(uiColor: .secondarySystemFill))
-                }
-            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background { searchBackground }
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
-            if phase != .idle {
+            if !isPhone {
+                HStack(spacing: 0) {
+                    scopeButton(.catalog, "All Shows", icon: "globe", compact: compact)
+                    scopeButton(.library, "Library", icon: "books.vertical", compact: compact)
+                }
+                .padding(.horizontal, 4)
+                .frame(width: scopeWidth)
+                .background { searchBackground }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Search Scope")
+            } else if phase != .idle {
                 Button {
                     focused = false
                     query = ""
@@ -210,38 +237,58 @@ struct EpisodeSearchScreen: View {
         .padding(.vertical, 7)
     }
 
-    @ViewBuilder private var controls: some View {
-        Group {
-            if phase == .editing {
-                Picker("Search Scope", selection: $scope) {
-                    Text("All Shows").tag(Scope.catalog)
-                    Text("Library").tag(Scope.library)
+    @ViewBuilder private var searchBackground: some View {
+        if #available(iOS 26, *), !isPhone || phase != .idle {
+            Color.clear.glassEffect(.regular, in: Capsule())
+        } else {
+            RoundedRectangle(cornerRadius: isPhone && phase == .idle ? 14 : 24)
+                .fill(Color(uiColor: .secondarySystemFill))
+        }
+    }
+
+    private func scopeButton(_ choice: Scope, _ title: LocalizedStringKey, icon: String, compact: Bool) -> some View {
+        Button {
+            scope = choice
+        } label: {
+            Group {
+                if compact { Image(systemName: icon) } else { Text(title) }
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background {
+                if scope == choice {
+                    Capsule().fill(Color(uiColor: .systemBackground).opacity(0.85))
+                        .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
                 }
-                .pickerStyle(.segmented)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(SearchResults.Filter.allCases, id: \.self) { choice in
-                            Button {
-                                filter = choice
-                            } label: {
-                                Text(choice.title)
-                                    .font(.headline)
-                                    .foregroundStyle(filter == choice ? Color.white : .primary)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: 40)
-                                    .background(filter == choice ? Color.purple : .clear, in: Capsule())
-                            }
-                            .accessibilityAddTraits(filter == choice ? .isSelected : [])
-                        }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(scope == choice ? .isSelected : [])
+    }
+
+    private var resultFilters: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(SearchResults.Filter.allCases, id: \.self) { choice in
+                    Button {
+                        filter = choice
+                    } label: {
+                        Text(choice.title)
+                            .font(.headline)
+                            .foregroundStyle(filter == choice ? Color.white : .primary)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 40)
+                            .background(filter == choice ? Color.purple : .clear, in: Capsule())
                     }
+                    .accessibilityAddTraits(filter == choice ? .isSelected : [])
                 }
-                .scrollIndicators(.hidden)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
-        .padding(.bottom, 6)
+        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder private func results(_ request: Request) -> some View {
