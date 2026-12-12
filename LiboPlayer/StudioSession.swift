@@ -17,6 +17,12 @@ struct Catalog: Codable {
     let played: [String]
 }
 
+struct StudioSearchResults {
+    let showIDs: Set<String>
+    let episodes: [Episode]
+    let titleMatches: Set<String>
+}
+
 enum LibraryError: LocalizedError {
     case unavailable, timedOut, offline, expired, noAudio, locked, missingResource, removedResource
     var errorDescription: String? {
@@ -68,6 +74,8 @@ final class StudioSession {
     private(set) var isAvailable = false
     private(set) var removedShows: Set<String> = []
     private(set) var home = StudioHome()
+    private(set) var categories: [StudioCategory] = []
+    private var categoryMembers: [String: Set<String>] = [:]
     private var paid = false
     private var guide = false
 
@@ -174,6 +182,8 @@ final class StudioSession {
         guide = guideAccess
         removedShows = StudioPayload.removedShows(from: page)
         home = parsedHome
+        self.categories = categories
+        categoryMembers.removeAll()
         isAvailable = true
         Logger(subsystem: "app.liboplayer.ios", category: "StudioSession").notice("Native catalog loaded")
         return Catalog(account: account, shows: shows, categories: categories, subscriptions: subscriptions,
@@ -224,11 +234,21 @@ final class StudioSession {
     }
 
     func searchEpisodes(_ term: String) async throws -> [Episode] {
+        try await searchCatalog(term).episodes
+    }
+
+    func searchCatalog(_ term: String) async throws -> StudioSearchResults {
         let data = try await api(["suggest"], query: [URLQueryItem(name: "name", value: term)])
+        try Task.checkCancellation()
         guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = result["items"] as? [[String: Any]], let more = result["items2"] as? [[String: Any]]
         else { throw LibraryError.unavailable }
-        return StudioPayload.episodes(items + more, showID: nil, paid: paid, guide: guide)
+        let feeds = result["feeds"] as? [StudioPayload.Row] ?? []
+        return StudioSearchResults(
+            showIDs: Set(feeds.compactMap { StudioPayload.identifier($0["id"]) }),
+            episodes: StudioPayload.episodes(items + more, showID: nil, paid: paid, guide: guide),
+            titleMatches: Set(items.compactMap { StudioPayload.identifier($0["id"]) })
+        )
     }
 
     func stream(for episode: Episode) async throws -> URL {
@@ -272,10 +292,13 @@ final class StudioSession {
     }
 
     func categoryShows(_ category: StudioCategory) async throws -> Set<String> {
+        if let members = categoryMembers[category.id] { return members }
         let data = try await api(["tagsRelations"], query: [URLQueryItem(name: "tag", value: category.id)])
-        return Set(try StudioPayload.rows(from: data).compactMap { row in
+        let members = Set(try StudioPayload.rows(from: data).compactMap { row in
             row["active"] as? Bool == false ? nil : StudioPayload.identifier(row["feed"])
         })
+        categoryMembers[category.id] = members
+        return members
     }
 
     func setPlayed(_ played: Bool, id: String) async throws {

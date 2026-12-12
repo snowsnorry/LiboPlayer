@@ -74,7 +74,7 @@ private final class FixtureAPI: URLProtocol {
             body = #"[{"id":"d","name":"New release","createdAt":{"_seconds":400}}]"#
         case ("GET", "/api/suggest"):
             precondition(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "one & two")
-            body = #"{"items":[{"id":"a","feed":"show"}],"items2":[{"id":"a","feed":"show"}]}"#
+            body = #"{"feeds":[{"id":"show"}],"items":[{"id":"a","feed":"show"}],"items2":[{"id":"a","feed":"show"},{"id":"b","feed":"other","description":"one & two"}]}"#
         case ("POST", "/api/played"), ("DELETE", "/api/played/a"):
             Self.played = request.httpMethod == "POST"
             precondition(bearer == "Bearer member-fixture")
@@ -196,7 +196,10 @@ struct StudioSessionChecks {
         let stream = try await session.stream(for: stub)
         precondition(stream.scheme == "https")
         let matches = try await session.searchEpisodes("one & two")
-        precondition(matches.count == 1 && matches[0].description == nil)
+        precondition(matches.map(\.id) == ["a", "b"] && matches[0].description == nil)
+        let catalogMatches = try await session.searchCatalog("one & two")
+        precondition(catalogMatches.showIDs == ["show"] && catalogMatches.titleMatches == ["a"])
+        precondition(catalogMatches.episodes == matches)
         let description = try await session.episodeDescription(matches[0].id)
         precondition(description == "<p>Complete notes</p>")
         try await session.setPlayed(false, id: "a")

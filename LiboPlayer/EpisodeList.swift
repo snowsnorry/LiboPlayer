@@ -216,6 +216,7 @@ struct EpisodeListRow: View {
     let source: QueueSource
     let rows: [Episode]
     var layout: Layout = .list
+    var searchTerm: String? = nil
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
@@ -298,6 +299,13 @@ struct EpisodeListRow: View {
                             .lineLimit(3, reservesSpace: true)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, 4)
+                    } else if let searchTerm, !episode.name.localizedStandardContains(searchTerm),
+                              let excerpt = searchExcerpt(for: searchTerm) {
+                        Text(excerpt)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if case .show = source, let text = episode.description.flatMap(StudioDescription.readableText) {
                         Text(text)
                             .font(.subheadline)
@@ -342,6 +350,16 @@ struct EpisodeListRow: View {
     private var summary: String {
         guard let text = episode.description.flatMap(StudioDescription.readableText) else { return "" }
         return String(text.characters).split(whereSeparator: { $0.isNewline }).joined(separator: " ")
+    }
+
+    private func searchExcerpt(for term: String) -> AttributedString? {
+        let text = summary
+        guard let match = text.localizedStandardRange(of: term) else { return nil }
+        let start = text.index(match.lowerBound, offsetBy: -24, limitedBy: text.startIndex) ?? text.startIndex
+        let prefix = (start == text.startIndex ? "" : "…") + text[start..<match.lowerBound]
+        var highlight = AttributedString(text[match])
+        highlight.inlinePresentationIntent = .stronglyEmphasized
+        return AttributedString(prefix) + highlight + AttributedString(text[match.upperBound...].prefix(120))
     }
 
     @ViewBuilder private func title(played: Bool) -> some View {

@@ -12,6 +12,7 @@ private enum LibraryTab: CaseIterable, Hashable {
 
 enum LibraryRoute: Hashable {
     case homeSection(HomeSection)
+    case category(StudioCategory)
     case section(LibrarySection)
     case show(Show)
     case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
@@ -75,7 +76,7 @@ struct LibraryScreen: View {
     @State private var archiveError: String?
     @State private var archiveRetry = 0
     @State private var showSearch = ""
-    @State private var catalogSearch = ""
+    @State private var searchTabShowQuery = ""
 
     var body: some View {
         tabsWithPlayer
@@ -103,8 +104,8 @@ struct LibraryScreen: View {
                 path = []
                 libraryPath = []
                 searchPath = []
-                catalogSearch = ""
                 showSearch = ""
+                searchTabShowQuery = ""
                 showingProfile = false
                 player.useAccount()
             }
@@ -243,7 +244,11 @@ struct LibraryScreen: View {
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case .homeSection(.allShows):
-                        AllShowsScreen(query: $showSearch) { path.append(.show($0)) }
+                        AllShowsScreen(query: item == .search ? $searchTabShowQuery : $showSearch) {
+                            navigationPath(for: item).wrappedValue.append(.show($0))
+                        }
+                    case .category(let category):
+                        CategoryShowsScreen(category: category) { navigationPath(for: item).wrappedValue.append(.show($0)) }
                     case .homeSection(let section):
                         HomePage(section: section, navigate: { path.append($0) })
                     case .show(let show):
@@ -288,11 +293,9 @@ struct LibraryScreen: View {
             }
             .id(library.storageOwner)
         case .search:
-            if library.ready {
-                EpisodeSearchScreen(header: header, query: $catalogSearch, openShow: { searchPath.append(.show($0)) },
-                                    openDetails: { searchPath.append(.episode($0, .search, context: $1)) })
-            }
-            else { rootLoading(header) }
+            EpisodeSearchScreen(header: header, archiveError: archiveError, retryArchive: { archiveRetry += 1 },
+                                navigate: { searchPath.append($0) })
+                .id(library.storageOwner)
         }
     }
 

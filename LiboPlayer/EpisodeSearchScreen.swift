@@ -2,138 +2,347 @@ import SwiftUI
 
 struct EpisodeSearchScreen: View {
     @Environment(PodcastLibrary.self) private var library
-    let header: TabHeader
-    @Binding var query: String
-    let openShow: (Show) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var searchBarHeight: CGFloat = 52
-    @State private var titleHeight: CGFloat = 0
-    @State private var isSearchActive = false
+    let header: TabHeader
+    let archiveError: String?
+    let retryArchive: () -> Void
+    let navigate: (LibraryRoute) -> Void
+
+    private enum Scope { case catalog, library }
+    private enum Phase { case idle, editing, submitted }
+    @State private var query = ""
+    @State private var scope = Scope.catalog
+    @State private var filter = SearchResults.Filter.top
+    @State private var phase = Phase.idle
+    @FocusState private var focused: Bool
     @State private var retry = 0
-    @State private var response: (request: Request, result: Result<[Episode], Error>)?
+    @State private var response: (request: Request, result: Result<SearchResults, Error>)?
+    @State private var fieldHeight: CGFloat = 52
+    @State private var titleHeight: CGFloat = 0
 
     private struct Request: Equatable {
         let term: String
+        let scope: Scope
         let session: ObjectIdentifier
         let retry: Int
+        let shows: [Show]
+        let episodes: [Episode]
     }
 
-    let openDetails: (Episode, EpisodeListContext) -> Void
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let session = library.session
-        let request = Request(term: query.trimmingCharacters(in: .whitespacesAndNewlines),
-                              session: ObjectIdentifier(session), retry: retry)
-        resultsList(request)
-            .task(id: request) {
-                response = nil
-                guard request.term.count >= 3 else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(300))
-                    let source = try await library.sessionForRequest()
-                    try Task.checkCancellation()
-                    let episodes = try await source.searchEpisodes(request.term)
-                    try Task.checkCancellation()
-                    response = (request, .success(episodes))
-                } catch {
-                    if !Task.isCancelled { response = (request, .failure(error)) }
-                }
+        let local = scope == .library && !term.isEmpty
+        let request = Request(term: term, scope: scope, session: ObjectIdentifier(library.session), retry: retry,
+                              shows: local ? library.followedShows : library.shows,
+                              episodes: local ? library.feed + library.savedEpisodes + library.collection.downloaded : [])
+        let list = List {
+            if phase == .idle && isPhone {
+                header.row.hidden()
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
-    }
-
-    @ViewBuilder private func resultsList(_ request: Request) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            VStack(spacing: 0) {
-                if isSearchActive { Color.clear.frame(height: searchBarHeight) }
-                List {
-                    if !isSearchActive {
-                        header.row.hidden()
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.hidden)
+            Section {
+                if request.term.isEmpty {
+                    if scope == .library {
+                        Text("Search favorites, saved and downloaded episodes")
+                            .font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
+                    } else if library.ready {
+                        SearchCategories(categories: library.session.categories, navigate: navigate)
+                            .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                    } else if library.busy {
+                        loading("Loading shows…")
+                    } else {
+                        Button("Load Shows") { Task { await library.refresh() } }
                     }
-                    Section {
-                        results(request)
-                    } header: {
-                        if !isSearchActive { searchFieldSlot.listRowInsets(EdgeInsets()) }
-                    }
+                } else {
+                    results(request)
                 }
-                .listStyle(.plain)
-                .overlay { status(request) }
-                .scrollDismissesKeyboard(.never)
-            }
-            .overlayPreferenceValue(SearchBarBounds.self) { anchor in
-                GeometryReader { viewport in
-                    let slot = anchor.map { viewport[$0] }
-                    searchHeader(slot: slot, width: viewport.size.width)
+            } header: {
+                if phase == .idle && isPhone {
+                    Color.clear.frame(height: fieldHeight)
+                        .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
+                        .listRowInsets(EdgeInsets())
                 }
             }
-        } else {
-            List { results(request) }
-            .listStyle(.plain)
-            .overlay { status(request) }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all shows’ episodes")
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.never)
+        Group {
+            if #available(iOS 26, *) {
+                list.safeAreaBar(edge: .top, spacing: 0) { searchBarContent }
+                    .scrollEdgeEffectStyle(phase == .idle ? .soft : .hard, for: .top)
+            } else {
+                list.safeAreaInset(edge: .top, spacing: 0) { searchBarContent.background(.bar) }
+            }
+        }
+        .overlayPreferenceValue(SearchBarBounds.self) { anchor in
+            GeometryReader { viewport in
+                searchHeader(space: anchor.map { max(0, viewport[$0].minY) } ?? 0)
+            }
+        }
+        .task(id: request) {
+            guard response?.request != request else { return }
+            response = nil
+            guard !request.term.isEmpty else { return }
+            if request.scope == .library {
+                let result = await SearchResults.library(term: request.term, shows: request.shows, episodes: request.episodes)
+                if !Task.isCancelled { response = (request, .success(result)) }
+                return
+            }
+            guard request.term.count >= 3 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let source = try await library.sessionForRequest()
+                try Task.checkCancellation()
+                let result = try await source.searchCatalog(request.term)
+                try Task.checkCancellation()
+                response = (request, .success(SearchResults(term: request.term, shows: request.shows, remote: result)))
+            } catch {
+                if !Task.isCancelled { response = (request, .failure(error)) }
+            }
         }
     }
 
-    private func searchHeader(slot: CGRect?, width: CGFloat) -> some View {
-        let expanded = !isSearchActive && slot != nil
-        let space = expanded ? max(0, slot?.minY ?? 0) : 0
+    // Keep the focused field in its overlay while the list scrolls under both rows.
+    private var searchBarContent: some View {
+        VStack(spacing: 0) {
+            if phase != .idle || !isPhone { Color.clear.frame(height: fieldHeight) }
+            if phase != .idle { controls }
+        }
+    }
+
+    private func searchHeader(space: CGFloat) -> some View {
+        let expanded = isPhone && phase == .idle
         let travel: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.22)
-        let fade: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.12)
-
-        // Fade at the resting position. Only scrolling the idle list moves the title.
         return VStack(spacing: 0) {
-            header.row
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
-                .animation(expanded ? fade?.delay(0.22) : fade) { row in
-                    row.opacity(expanded ? 1 : 0)
-                }
-                .frame(height: min(titleHeight, space), alignment: .bottom)
-                .frame(height: space, alignment: .top)
-                .allowsHitTesting(expanded && space > 0)
-                .accessibilityHidden(!expanded || space <= 0)
-
-            CatalogSearchField(text: $query, prompt: "Search all shows’ episodes", isActive: $isSearchActive) {
-                isSearchActive = false
-                query = ""
+            if isPhone {
+                header.row
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+                    .opacity(expanded ? 1 : 0)
+                    .frame(height: min(titleHeight, space), alignment: .bottom)
+                    .frame(height: space, alignment: .top)
+                    .allowsHitTesting(expanded && space > 0)
+                    .accessibilityHidden(!expanded || space <= 0)
             }
-            .padding(.horizontal, 8)
-            .frame(width: expanded ? slot?.width : width)
-            .geometryGroup()
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { searchBarHeight = $0 }
+            searchField
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldHeight = $0 }
         }
         .frame(maxWidth: .infinity)
-        .animation(expanded ? travel : travel?.delay(0.12), value: expanded)
+        .animation(travel, value: expanded)
     }
 
-    private var searchFieldSlot: some View {
-        Color.clear.frame(height: searchBarHeight)
-            .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
-    }
-
-    @ViewBuilder private func status(_ request: Request) -> some View {
-        if request.term.count < 3 {
-            ContentUnavailableView("Search All Episodes", systemImage: "magnifyingglass",
-                                   description: Text("Enter at least 3 characters."))
-        } else if response?.request != request {
-            ProgressView("Searching…")
-        } else if case let .success(episodes) = response?.result {
-            if episodes.isEmpty { ContentUnavailableView.search(text: request.term) }
-        } else if case let .failure(error) = response?.result {
-            ContentUnavailableView { Label("Couldn’t Search Episodes", systemImage: "exclamationmark.circle") }
-                description: { Text(LibraryError.message(for: error)) }
-                actions: { Button("Try Again") { retry += 1 } }
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Shows and Episodes", text: $query,
+                          prompt: Text("Shows and Episodes").foregroundColor(.secondary))
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onSubmit {
+                        if !term.isEmpty { phase = .submitted }
+                    }
+                    .onChange(of: focused) {
+                        if focused { phase = .editing }
+                    }
+                    .overlay(alignment: .leading) {
+                        if phase == .submitted {
+                            // Reserve the rendered query width without putting the scope into editable text.
+                            HStack(spacing: 4) {
+                                Text(query).hidden().layoutPriority(1)
+                                Text(scope == .catalog ? "in all shows" : "in library")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        focused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondary)
+                            .frame(width: 36, height: 44)
+                    }
+                    .accessibilityLabel("Clear Search")
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .frame(minHeight: 44)
+            .background {
+                if #available(iOS 26, *), phase != .idle {
+                    Color.clear.glassEffect(.regular, in: Capsule())
+                } else {
+                    RoundedRectangle(cornerRadius: phase == .idle ? 14 : 24)
+                        .fill(Color(uiColor: .secondarySystemFill))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            if phase != .idle {
+                Button {
+                    focused = false
+                    query = ""
+                    scope = .catalog
+                    filter = .top
+                    phase = .idle
+                } label: {
+                    Image(systemName: "xmark").font(.title2.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .background {
+                            if #available(iOS 26, *) {
+                                Color.clear.glassEffect(.regular.interactive(), in: Circle())
+                            } else {
+                                Circle().fill(.regularMaterial)
+                            }
+                        }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Close search")
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+    }
+
+    @ViewBuilder private var controls: some View {
+        Group {
+            if phase == .editing {
+                Picker("Search Scope", selection: $scope) {
+                    Text("All Shows").tag(Scope.catalog)
+                    Text("Library").tag(Scope.library)
+                }
+                .pickerStyle(.segmented)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(SearchResults.Filter.allCases, id: \.self) { choice in
+                            Button {
+                                filter = choice
+                            } label: {
+                                Text(choice.title)
+                                    .font(.headline)
+                                    .foregroundStyle(filter == choice ? Color.white : .primary)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 40)
+                                    .background(filter == choice ? Color.purple : .clear, in: Capsule())
+                            }
+                            .accessibilityAddTraits(filter == choice ? .isSelected : [])
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder private func results(_ request: Request) -> some View {
-        if response?.request == request, case let .success(episodes) = response?.result {
-            ForEach(episodes) { episode in
-                EpisodeListRow(episode: episode, source: .search, rows: episodes, openShow: openShow) {
-                    openDetails(episode, .searchResults(episodes.map(\.offlineMetadata)))
+        let local = request.scope == .library
+        let result = response?.request == request ? response?.result : nil
+        let matches = (try? result?.get()) ?? SearchResults(term: request.term, shows: request.shows)
+        let rows = matches.visibleRows(filter)
+        ForEach(rows) { row in
+            switch row {
+            case .show(let show):
+                SearchShowRow(show: show) { navigate(.show(show)) }
+            case .episode(let episode):
+                EpisodeListRow(episode: episode, source: .search, rows: matches.episodes,
+                               searchTerm: request.term,
+                               openShow: { navigate(.show($0)) }) {
+                    navigate(.episode(episode, .search, context: .searchResults(matches.episodes.map(\.offlineMetadata))))
                 }
             }
+        }
+        if local && result == nil && filter != .shows {
+            loading("Searching…")
+        } else if local && !library.ready {
+            if library.busy {
+                loading("Loading shows…")
+            } else {
+                failure(AppLocalization.string("Only locally available results are shown.")) {
+                    Task { await library.refresh() }
+                }
+            }
+        } else if local && filter != .shows && !library.archiveReady {
+            if let archiveError {
+                failure(archiveError, retry: retryArchive)
+            } else {
+                loading("Loading episodes…")
+            }
+        } else if !local && !library.ready && (request.term.count < 3 || filter == .shows) {
+            if library.busy {
+                loading("Loading shows…")
+            } else {
+                Button("Load Shows") { Task { await library.refresh() } }
+            }
+        } else if !local && request.term.count < 3 && filter != .shows {
+            Text("Enter at least 3 characters to search episodes.")
+                .foregroundStyle(.secondary).font(.subheadline).listRowSeparator(.hidden)
+        } else if !local && request.term.count >= 3 && filter != .shows && result == nil {
+            loading("Searching…")
+        } else if !local, filter != .shows, case .failure(let error) = result {
+            failure(LibraryError.message(for: error)) { retry += 1 }
+        } else if rows.isEmpty {
+            ContentUnavailableView.search(text: request.term).listRowSeparator(.hidden)
+        }
+    }
+
+    private func loading(_ title: LocalizedStringKey) -> some View {
+        ProgressView(title).frame(maxWidth: .infinity).padding().listRowSeparator(.hidden)
+    }
+
+    private func failure(_ message: String, retry: @escaping () -> Void) -> some View {
+        VStack(spacing: 8) {
+            Text(message).foregroundStyle(.secondary)
+            Button("Try Again", action: retry)
+        }
+        .frame(maxWidth: .infinity).listRowSeparator(.hidden)
+    }
+}
+
+private extension SearchResults.Filter {
+    var title: LocalizedStringKey {
+        switch self {
+        case .top: "Top"
+        case .shows: "Shows"
+        case .episodes: "Episodes"
+        }
+    }
+}
+
+private struct SearchShowRow: View {
+    let show: Show
+    let openShow: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: openShow) {
+                HStack(spacing: 12) {
+                    Cover(artwork: show.artwork, radius: 8).frame(width: 76)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(show.name).font(.headline)
+                        Text("Show").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            ShowFollowButton(show: show).labelStyle(.iconOnly).buttonStyle(.borderless)
+                .font(.title3).tint(.purple).frame(width: 44, height: 44)
+        }
+        .padding(.vertical, 6)
+        .contextMenu {
+            ShowFollowButton(show: show)
+            Button("Go to Show", systemImage: "dot.radiowaves.left.and.right", action: openShow)
         }
     }
 }

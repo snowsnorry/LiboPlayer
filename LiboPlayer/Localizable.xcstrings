@@ -327,6 +327,16 @@
         }
       }
     },
+    "Clear Search" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить поиск"
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "ru" : {
@@ -453,6 +463,7 @@
       }
     },
     "Couldn’t Search Episodes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -650,6 +661,16 @@
         }
       }
     },
+    "Enter at least 3 characters to search episodes." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для поиска выпусков введите хотя бы 3 символа."
+          }
+        }
+      }
+    },
     "Enter at least 3 characters." : {
       "localizations" : {
         "ru" : {
@@ -747,12 +768,12 @@
         }
       }
     },
-    "Filter episodes" : {
+    "Episodes" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Фильтр выпусков"
+            "value" : "Выпуски"
           }
         }
       }
@@ -763,6 +784,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Избранные подкасты"
+          }
+        }
+      }
+    },
+    "Filter episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фильтр выпусков"
           }
         }
       }
@@ -853,6 +884,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Синхронизация iCloud приостановлена. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "in all shows" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "во всех подкастах"
+          }
+        }
+      }
+    },
+    "in library" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "в медиатеке"
           }
         }
       }
@@ -1238,6 +1289,16 @@
         }
       }
     },
+    "No Shows in This Category" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этой категории пока нет подкастов"
+          }
+        }
+      }
+    },
     "No Unplayed Episodes" : {
       "localizations" : {
         "ru" : {
@@ -1280,6 +1341,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "На часах"
+          }
+        }
+      }
+    },
+    "Only locally available results are shown." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показано только то, что есть на устройстве."
           }
         }
       }
@@ -1618,6 +1689,7 @@
       }
     },
     "Search All Episodes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -1628,6 +1700,7 @@
       }
     },
     "Search all shows’ episodes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -1655,6 +1728,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Поиск выпусков"
+          }
+        }
+      }
+    },
+    "Search favorites, saved and downloaded episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск по избранным подкастам, сохранённым и загруженным выпускам"
+          }
+        }
+      }
+    },
+    "Search Scope" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Область поиска"
           }
         }
       }
@@ -1705,6 +1798,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Поделиться"
+          }
+        }
+      }
+    },
+    "Show" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подкаст"
+          }
+        }
+      }
+    },
+    "Shows" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подкасты"
+          }
+        }
+      }
+    },
+    "Shows and Episodes" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подкасты и выпуски"
           }
         }
       }
@@ -1952,6 +2075,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы подключить аккаунт, войдите в Libo Player на iPhone, с которым связаны часы. Каталог можно смотреть и без входа."
+          }
+        }
+      }
+    },
+    "Top" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Топ"
           }
         }
       }
