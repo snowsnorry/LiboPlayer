@@ -21,13 +21,13 @@ struct PlaybackQueue: Codable {
         return continuation.filter { !queued.contains($0.id) }
     }
 
-    func candidates(after episode: Episode, in rows: [Episode], towardStart: Bool,
+    func candidates(after episode: Episode, in rows: [Episode], towardStart: Bool, limit: Int = Self.limit,
                     finished: (Episode) -> Bool) -> [Episode] {
         guard var index = rows.firstIndex(where: { $0.id == episode.id }) else { return [] }
         var seen = Set(manual.map(\.id))
         seen.insert(episode.id)
         var result: [Episode] = []
-        while result.count < Self.limit {
+        while result.count < limit {
             index += towardStart ? -1 : 1
             guard rows.indices.contains(index) else { break }
             let next = rows[index]

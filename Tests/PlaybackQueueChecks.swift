@@ -17,6 +17,10 @@ struct PlaybackQueueChecks {
         precondition(candidates(2, towardStart: true).map(\.id) == ["2", "1"])
         precondition(candidates(27, towardStart: false).map(\.id) == ["29", "30"])
         precondition(candidates(29, towardStart: true).count == 20)
+        let season = Array(rows.reversed())
+        let continuation = queue.candidates(after: season[0], in: season, towardStart: false, limit: season.count) { $0.played }
+        let playable = season.dropFirst().filter { !$0.locked && !$0.played }
+        precondition(continuation.map(\.id) == playable.map(\.id))
 
         let snapshot = candidates(0, towardStart: false)
         precondition(snapshot.count == 20 && snapshot.last?.id == "23")
@@ -57,6 +61,34 @@ struct PlaybackQueueChecks {
         precondition(queue.upcoming.count == 20)
         queue.reorder(queue.manual, in: .upcoming)
         precondition(queue.upcoming.count == 20)
+        checkInvestigation()
         print("Playback queue checks passed.")
+    }
+
+    private static func checkInvestigation() {
+        let parts = (0...3).map { number in
+            Episode(id: String(number), showID: "show", name: String(number), published: Double(number),
+                    duration: 600, locked: false, played: false, artwork: nil)
+        }
+        var queue = PlaybackQueue()
+        var history = ListeningHistory()
+        func following(_ index: Int) -> [Episode] {
+            queue.candidates(after: parts[index], in: parts, towardStart: false) {
+                history.isFinished($0.id, serverPlayed: $0.played)
+            }
+        }
+        precondition(following(0) == Array(parts[1...]))
+        precondition(following(1) == Array(parts[2...]))
+        precondition(following(2) == [parts[3]])
+        precondition(following(3).isEmpty)
+
+        history.record(83, for: parts[1])
+        queue.begin(parts[1], followedBy: [parts[0]])
+        queue.enqueue(parts[3], first: true)
+        queue.begin(parts[1], followedBy: following(1))
+        precondition(queue.manual == [parts[3]] && queue.upcoming == [parts[2]])
+        precondition(history.resume(parts[1]) == 83)
+        history.finish(parts[2].id)
+        precondition(following(1).isEmpty)
     }
 }

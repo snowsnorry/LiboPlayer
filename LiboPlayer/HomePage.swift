@@ -111,13 +111,10 @@ struct HomePage: View {
     }
 
     private func row(_ episode: Episode, in rows: [Episode], layout: EpisodeListRow.Layout = .list) -> some View {
-        EpisodeListRow(episode: episode, source: .home, rows: rows, layout: layout, openShow: { navigate(.show($0)) }) {
-            details(episode, rows)
+        let source = QueueSource.homeSection(section)
+        return EpisodeListRow(episode: episode, source: source, rows: rows, layout: layout, openShow: { navigate(.show($0)) }) {
+            navigate(.episode(episode, source, context: .orderedResults(rows.map(\.offlineMetadata))))
         }
-    }
-
-    private func details(_ episode: Episode, _ rows: [Episode]) {
-        navigate(.episode(episode, .home, context: .orderedResults(rows.map(\.offlineMetadata))))
     }
 
     @ViewBuilder private func itemStatus(_ selection: StudioHome.Selection) -> some View {

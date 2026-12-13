@@ -34,6 +34,20 @@ struct StudioHome: Codable {
         let id, title, showID: String
         let season: Int
         let artwork: String?
+
+        func orderedEpisodes(in archive: [Episode]) -> [Episode] {
+            archive.filter { episode in
+                guard episode.showID == showID else { return false }
+                if let seasonID = episode.studioSeasonID { return seasonID == id }
+                return episode.season == season
+            }.sorted { lhs, rhs in
+                if lhs.published != rhs.published { return lhs.published < rhs.published }
+                // Unnumbered entries (including trailers) precede numbered parts at the same instant.
+                let left = lhs.episodeNumber ?? 0
+                let right = rhs.episodeNumber ?? 0
+                return left == right ? lhs.id < rhs.id : left < right
+            }
+        }
     }
 
     var selections: [Selection] = []

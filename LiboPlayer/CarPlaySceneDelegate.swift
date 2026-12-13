@@ -8,7 +8,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
         var source: QueueSource {
             switch self {
-            case .home: .home
+            case .home(let section): .homeSection(section)
             case .latest: .latestEpisodes
             case .saved: .saved
             case .downloaded: .downloaded

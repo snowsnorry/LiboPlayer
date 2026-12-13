@@ -6,7 +6,12 @@ import UIKit
 enum QueueSource: Codable, Hashable {
     case latestEpisodes, saved, downloaded, show(String)
     #if os(iOS)
-    case search, home
+    case search, home, investigation(String)
+
+    static func homeSection(_ section: HomeSection?) -> QueueSource {
+        if case .investigation(let id) = section { return .investigation(id) }
+        return .home
+    }
     #else
     case homeList([Episode])
     #endif
@@ -327,6 +332,9 @@ final class PodcastPlayer {
     }
 
     func candidates(after episode: Episode, from source: QueueSource, in rows: [Episode]) -> [Episode] {
+        if case .investigation = source {
+            return queue.candidates(after: episode, in: rows, towardStart: false, limit: rows.count, finished: isFinished)
+        }
         let towardStart: Bool
         if case .show = source { towardStart = true } else { towardStart = false }
         return queue.candidates(after: episode, in: rows, towardStart: towardStart, finished: isFinished)
@@ -345,6 +353,7 @@ final class PodcastPlayer {
         case .show(let id): rows = library.episodes[id] ?? []
         case .saved: rows = library.savedEpisodes
         case .downloaded: rows = library.collection.downloaded
+        case .investigation(let id): rows = library.homeEpisodes(for: .investigation(id), player: self)
         case .search, .home: rows = []
         }
         if case .catalog(let query) = context {
@@ -417,6 +426,12 @@ final class PodcastPlayer {
         #if os(iOS)
         let replay = engine.currentItem == nil && isFinished(episode) && position >= duration
         if current?.id == episode.id && !replay {
+            if !playing, case .investigation = source, let following {
+                self.source = source
+                needsLegacyContinuation = false
+                queue.begin(episode, followedBy: following)
+                saveSession()
+            }
             toggle()
             return
         }

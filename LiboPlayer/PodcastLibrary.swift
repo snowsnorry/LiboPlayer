@@ -199,9 +199,7 @@ final class PodcastLibrary {
         case .selection(let id): home.selections.first { $0.id == id }?.episodeIDs.compactMap { homeItems[$0] } ?? []
         case .investigation(let id):
             if let season = home.investigations.first(where: { $0.id == id }) {
-                episodes[season.showID]?.filter { episode in
-                    episode.studioSeasonID.map { $0 == season.id } ?? (episode.season == season.season)
-                } ?? []
+                season.orderedEpisodes(in: episodes[season.showID] ?? [])
             } else { [] }
         default: []
         }

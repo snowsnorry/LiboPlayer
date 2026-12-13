@@ -119,6 +119,7 @@ struct StudioSessionChecks {
         precondition(home.selections.first?.artwork == "https://example.org/premiere.png")
         precondition(home.weekly.map(\.id) == ["second", "first"] && home.editors.first?.id == "paid")
         precondition(home.topIDs == ["show"] && home.investigations.first?.season == 4)
+        checkInvestigation(home.investigations[0])
         let show = catalog.shows[0]
         precondition(session.credential?.accountID == "123")
         precondition(session.credential?.profile?.name == "Анна Ли")
@@ -222,5 +223,23 @@ struct StudioSessionChecks {
         let guestRows = try await session.episodes(for: show)
         precondition(guestRows[0].locked && guestRows[0].streamURL == nil)
         print("Native catalog, categories, episodes, search, playback marks and credential expiry checks passed.")
+    }
+
+    private static func checkInvestigation(_ investigation: StudioHome.Investigation) {
+        func part(_ id: String, _ date: Double, _ number: Int? = nil) -> Episode {
+            Episode(id: id, showID: investigation.showID, name: id, published: date, duration: 60,
+                    locked: false, played: false, artwork: nil, season: investigation.season, episodeNumber: number)
+        }
+        var third = part("a", 30, 3)
+        third.studioSeasonID = investigation.id
+        third.season = nil
+        var unrelated = part("other", 30)
+        unrelated.studioSeasonID = "another-season"
+        let archive = [third, part("z", 30, 1), part("c", 30, 2), part("b", 30, 2),
+                       part("trailer", 10), unrelated, part("extra-b", 40), part("extra-a", 40)]
+        let expected = ["trailer", "z", "b", "c", "a", "extra-a", "extra-b"]
+        precondition(investigation.orderedEpisodes(in: archive).map(\.id) == expected)
+        let cached = archive.reversed().map(\.offlineMetadata)
+        precondition(investigation.orderedEpisodes(in: cached).map(\.id) == expected)
     }
 }
