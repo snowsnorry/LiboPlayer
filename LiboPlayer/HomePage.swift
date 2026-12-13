@@ -242,6 +242,7 @@ private struct EpisodeCarousel<Card: View>: View {
             }
         }
         .safeAreaPadding(.horizontal, 16)
+        .scrollClipDisabled()
         .scrollTargetBehavior(.viewAligned(limitBehavior: limit))
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

@@ -244,21 +244,25 @@ struct EpisodeListRow: View {
         let show = library.show(for: episode)
         let artwork = episode.artwork ?? show?.artwork ?? player.currentShow.flatMap { $0.id == episode.showID ? $0.artwork : nil }
         let played = player.isFinished(episode)
+        let previewShape = RoundedRectangle(cornerRadius: layout == .weekly ? 20 : 16)
         // Give List one row per episode so it can skip evaluating offscreen bodies.
         VStack(spacing: 0) {
             if layout == .weekly {
                 content(show: show, artwork: artwork, played: played)
                     .padding(16)
                     .environment(\.colorScheme, .dark)
-                    .background(coverColor ?? Color(white: 0.22), in: RoundedRectangle(cornerRadius: 20))
+                    .background(coverColor ?? Color(white: 0.22), in: previewShape)
                     .onChange(of: artwork) { coverColor = nil }
             } else {
                 content(show: show, artwork: artwork, played: played)
                     .opacity(played ? 0.75 : 1)
+                    .background {
+                        if layout == .carousel { previewShape.fill(Color(uiColor: .systemBackground)) }
+                    }
             }
         }
         .contentShape(Rectangle())
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
+        .contentShape(.contextMenuPreview, previewShape)
         .contextMenu { episodeActions }
         .swipeActions(edge: .leading) {
             EpisodePlayedButton(episode: episode).labelStyle(.iconOnly).tint(.purple)
