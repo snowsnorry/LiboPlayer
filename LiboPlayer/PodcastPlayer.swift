@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import Network
 import Observation
 import UIKit
 
@@ -50,6 +51,8 @@ final class PodcastPlayer {
     #endif
     @ObservationIgnored private var audioSessionTask: Task<Void, Error>?
     @ObservationIgnored private var listeningSync: Task<Void, Never>?
+    private let studioPlays = StudioPlays()
+    private let network = NWPathMonitor()
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
     @ObservationIgnored private var nowPlayingArtwork: MPMediaItemArtwork?
     @ObservationIgnored private var tick: Any?
@@ -89,8 +92,15 @@ final class PodcastPlayer {
     init(library: PodcastLibrary) {
         self.library = library
         owner = libraryOwner
+        studioPlays.useAccount(library.account)
         restoreHistory()
         restoreSession()
+        network.pathUpdateHandler = { [weak self] path in
+            if path.status == .satisfied {
+                Task { @MainActor in self?.sendPendingPlays() }
+            }
+        }
+        network.start(queue: DispatchQueue(label: "app.liboplayer.plays"))
         transportObserver = engine.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.updateTransport() }
         }
@@ -138,6 +148,7 @@ final class PodcastPlayer {
         listeningSync?.cancel()
         listeningSync = nil
         owner = key
+        studioPlays.useAccount(library.account)
         restoreHistory()
         restoreSession()
         for entry in library.entries.values { applyProgress(entry) }
@@ -145,6 +156,7 @@ final class PodcastPlayer {
 
     private func closePlayer() {
         clearItem()
+        studioPlays.select(nil)
         nextResumePosition = nil
         current = nil
         savedShow = nil
@@ -255,6 +267,7 @@ final class PodcastPlayer {
         persist()
         if current?.id == episode.id {
             clearItem()
+            studioPlays.select(nil)
             position = played ? duration : 0
             saveSession()
             publishNowPlaying()
@@ -273,7 +286,28 @@ final class PodcastPlayer {
         }
     }
 
+    private func samplePlay(rate: Float = 0) {
+        guard studioPlays.needsSamples, owner == libraryOwner, pendingSeekPosition == nil,
+              engine.currentItem != nil else { return }
+        if studioPlays.sample(position: engine.currentTime().seconds, rate: rate) {
+            sendPendingPlays()
+        }
+    }
+
+    private func sendPendingPlays() {
+        guard studioPlays.hasPending, owner == libraryOwner else { return }
+        Task {
+            await studioPlays.flush { account, play in
+                guard library.account == account else { throw CancellationError() }
+                let source = try await library.sessionForRequest()
+                guard source === library.session, library.account == account else { throw CancellationError() }
+                try await source.recordPlay(feed: play.feed, item: play.item, account: account)
+            }
+        }
+    }
+
     private func synchronizeListening() {
+        sendPendingPlays()
         guard let account = library.account, owner == libraryOwner, listeningSync == nil else { return }
         listeningSync = Task {
             defer { if !Task.isCancelled { listeningSync = nil } }
@@ -495,6 +529,8 @@ final class PodcastPlayer {
         if playing { save(publish: true) }
         let replay = isFinished(episode)
         clearItem()
+        if replay && !useOriginalStream { studioPlays.select(nil) }
+        studioPlays.select(episode)
         nextResumePosition = nil
         if current?.id != episode.id { savedShow = nil }
         current = episode
@@ -592,6 +628,8 @@ final class PodcastPlayer {
 
     private func didFinish() {
         guard let current else { return }
+        samplePlay()
+        studioPlays.select(nil)
         publishProgress(.finished, current)
         history.finish(current.id)
         persist()
@@ -660,6 +698,7 @@ final class PodcastPlayer {
     }
 
     private func clearItem() {
+        samplePlay()
         playbackRequested = false
         pendingSeekPosition = nil
         artworkTask?.cancel()
@@ -753,6 +792,7 @@ final class PodcastPlayer {
 
     private func playCurrentItem() {
         playbackRequested = true
+        samplePlay(rate: speed)
         engine.defaultRate = speed
         engine.play()
         updateTransport()
@@ -765,6 +805,7 @@ final class PodcastPlayer {
         // A resume can briefly report paused while the requested rate is already positive.
         playing = status == .playing
         loading = status == .waitingToPlayAtSpecifiedRate || (status == .paused && engine.rate > 0)
+        samplePlay(rate: playing ? speed : 0)
         if pendingSeekPosition == nil {
             let seconds = engine.currentTime().seconds
             if seconds.isFinite { position = seconds }
@@ -774,6 +815,7 @@ final class PodcastPlayer {
 
     private func pause() {
         let wasPlaying = playing
+        samplePlay()
         if loading && !playbackRequested { clearItem() }
         playbackRequested = false
         engine.pause()
@@ -788,6 +830,7 @@ final class PodcastPlayer {
         #if os(watchOS)
         guard engine.currentItem != nil else { return }
         #endif
+        samplePlay()
         position = min(max(0, seconds), max(duration, 0))
         savePosition(for: current, publish: true, manualSeek: true)
         guard let item = engine.currentItem, pendingSeekPosition != position else { return }
@@ -798,6 +841,7 @@ final class PodcastPlayer {
             Task { @MainActor in
                 guard let self, self.engine.currentItem === item, self.pendingSeekPosition == requestedPosition else { return }
                 self.pendingSeekPosition = nil
+                self.samplePlay(rate: self.playing ? self.speed : 0)
                 guard finished else { return }
                 self.publishNowPlaying()
             }
@@ -805,6 +849,7 @@ final class PodcastPlayer {
     }
 
     func setSpeed(_ value: Float) {
+        samplePlay(rate: playing ? value : 0)
         speed = value
         saveSession()
         if playbackRequested && (playing || loading) {
@@ -816,6 +861,7 @@ final class PodcastPlayer {
 
     private func updateClock() {
         guard !loading, pendingSeekPosition == nil, let item = engine.currentItem else { return }
+        samplePlay(rate: playing ? speed : 0)
         let seconds = item.currentTime().seconds
         if item.duration.seconds.isFinite { duration = item.duration.seconds }
         if seconds.isFinite {

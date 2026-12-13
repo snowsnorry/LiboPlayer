@@ -115,8 +115,13 @@ final class StudioSession {
         if (300..<400).contains(http.statusCode), let location = http.value(forHTTPHeaderField: "Location"),
            let url = URL(string: location, relativeTo: endpoint)?.absoluteURL,
            StudioSite.isPlayer(url), url.path == "/auth" { throw LibraryError.expired }
-        guard (200..<300).contains(http.statusCode),
-              path.isEmpty || http.mimeType != "text/html" else { throw LibraryError.unavailable }
+        guard (200..<300).contains(http.statusCode) else { throw LibraryError.unavailable }
+        if !path.isEmpty, http.mimeType == "text/html" {
+            // Studio can label a plain ID as HTML. Never accept a sign-in page as a receipt.
+            guard path == ["api", "plays"], let receipt = String(data: data, encoding: .utf8),
+                  !receipt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !receipt.contains("<") else { throw LibraryError.unavailable }
+        }
         return data
     }
 
@@ -299,6 +304,16 @@ final class StudioSession {
         })
         categoryMembers[category.id] = members
         return members
+    }
+
+    func recordPlay(feed: String, item: String, account: String) async throws {
+        guard credential?.signedIn == true, credential?.accountID == account else { throw LibraryError.expired }
+        do {
+            _ = try await api(["plays"], method: "POST", body: ["feed": feed, "item": item])
+        } catch LibraryError.removedResource {
+            // Only a definitive removal on the POST itself can retire an unsent play.
+            return
+        }
     }
 
     func setPlayed(_ played: Bool, id: String) async throws {

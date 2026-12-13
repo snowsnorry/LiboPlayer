@@ -6,6 +6,21 @@ private final class FixtureAPI: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    private func requestBody() -> Data {
+        if let data = request.httpBody { return data }
+        let stream = request.httpBodyStream!
+        stream.open()
+        defer { stream.close() }
+        var buffer = [UInt8](repeating: 0, count: 256)
+        var data = Data()
+        while true {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            precondition(count >= 0)
+            if count == 0 { return data }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+    }
+
     override func startLoading() {
         let url = request.url!
         let bearer = request.value(forHTTPHeaderField: "Authorization")
@@ -75,6 +90,20 @@ private final class FixtureAPI: URLProtocol {
         case ("GET", "/api/suggest"):
             precondition(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "one & two")
             body = #"{"feeds":[{"id":"show"}],"items":[{"id":"a","feed":"show"}],"items2":[{"id":"a","feed":"show"},{"id":"b","feed":"other","description":"one & two"}]}"#
+        case ("POST", "/api/plays"):
+            precondition(bearer == "Bearer member-fixture")
+            precondition(request.value(forHTTPHeaderField: "webAuthed") == "true")
+            precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+            let payload = try! JSONDecoder().decode([String: String].self, from: requestBody())
+            precondition(payload.count == 2 && payload["feed"] == "show")
+            headers["Content-Type"] = "text/html; charset=utf-8"
+            switch payload["item"] {
+            case "a": body = "play-id"
+            case "login": body = "<html>Sign in</html>"
+            case "offline": status = 503
+            case "removed": status = 410
+            default: preconditionFailure("Unexpected play")
+            }
         case ("POST", "/api/played"), ("DELETE", "/api/played/a"):
             Self.played = request.httpMethod == "POST"
             precondition(bearer == "Bearer member-fixture")
@@ -204,6 +233,18 @@ struct StudioSessionChecks {
         let description = try await session.episodeDescription(matches[0].id)
         precondition(description == "<p>Complete notes</p>")
         try await session.setPlayed(false, id: "a")
+        try await session.recordPlay(feed: "show", item: "a", account: "123")
+        try await session.recordPlay(feed: "show", item: "removed", account: "123")
+        for item in ["login", "offline"] {
+            do {
+                try await session.recordPlay(feed: "show", item: item, account: "123")
+                preconditionFailure("Accepted an unsuccessful play")
+            } catch LibraryError.unavailable {}
+        }
+        do {
+            try await session.recordPlay(feed: "show", item: "a", account: "other")
+            preconditionFailure("Sent another member's play")
+        } catch LibraryError.expired {}
         let cleared = try await session.memberState()
         precondition(cleared.played.isEmpty && cleared.membership == dated)
         try await session.setPlayed(true, id: "a")
@@ -219,6 +260,10 @@ struct StudioSessionChecks {
         } catch let error as URLError { precondition(error.code == .timedOut) }
         let guest = try await session.catalog(using: StudioCredential(token: "expired-fixture", signedIn: false))
         precondition(guest.account == nil && session.credential?.token == "guest-fixture")
+        do {
+            try await session.recordPlay(feed: "show", item: "a", account: "123")
+            preconditionFailure("Sent a member's play as a guest")
+        } catch LibraryError.expired {}
         precondition(session.credential?.profile == nil)
         let guestRows = try await session.episodes(for: show)
         precondition(guestRows[0].locked && guestRows[0].streamURL == nil)

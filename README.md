@@ -12,6 +12,7 @@ Downloaded audio plays offline after restarting the app. Guest collections and e
 
 ## Listening
 
+- After five seconds of playback, signed-in listeners' episodes appear in the studio's web history. The app sends the show and episode IDs to `POST /api/plays` once per listening session. Pausing, seeking and resuming the same session keep the original event. Offline plays wait on this device for the same account and retry in order when connectivity returns or the app becomes active. Resume positions still sync through iCloud.
 - Filter episodes by played status and mark individual episodes as played or unplayed. Finishing an episode also marks it as played. For signed-in listeners, the devices send these changes directly to the studio and retry offline changes when the app is active with internet access.
 - Resume an episode from your saved position. When it ends, the player skips locked and completed episodes as it moves through the list.
 - Listen in the background, control playback from the Lock Screen, and choose a speed from 0.75× to 2×.
@@ -48,6 +49,8 @@ From the repository root on macOS, run the following commands to check playback 
 mkdir -p build
 xcrun swiftc LiboPlayer/Episode.swift Tests/PlaybackOrderChecks.swift -o build/playback-checks
 ./build/playback-checks
+xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/StudioPlays.swift Tests/StudioPlaysChecks.swift -o build/studio-plays-checks
+./build/studio-plays-checks
 ```
 
 ## Run the native API checks
