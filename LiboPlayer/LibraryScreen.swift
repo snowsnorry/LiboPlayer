@@ -115,7 +115,10 @@ struct LibraryScreen: View {
                 searchTabShowQuery = ""
                 player.useAccount()
             }
-            .onChange(of: phase) { _, phase in if phase != .active { player.save(publish: player.playing) } }
+            .onChange(of: phase) { _, phase in
+                if phase == .active { player.checkSleepTimer() }
+                else { player.save(publish: player.playing) }
+            }
             .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) {
                 PlayerSheet(navigate: navigateFromPlayer)
                     .presentationDragIndicator(.visible)

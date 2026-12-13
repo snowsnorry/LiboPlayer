@@ -18,6 +18,17 @@ enum QueueSource: Codable, Hashable {
 }
 
 #if os(iOS)
+enum SleepTimer: Equatable {
+    case off
+    case interval(minutes: Int, deadline: ContinuousClock.Instant)
+    case endOfEpisode
+
+    var expired: Bool {
+        guard case let .interval(_, deadline) = self else { return false }
+        return ContinuousClock.now >= deadline
+    }
+}
+
 private struct PlaybackSession: Codable {
     let episode: Episode?
     let queue: PlaybackQueue?
@@ -65,6 +76,8 @@ final class PodcastPlayer {
     private(set) var speed: Float = 1
     #if os(iOS)
     private(set) var queue = PlaybackQueue()
+    private(set) var sleepTimer = SleepTimer.off
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
     private var needsLegacyContinuation = false
     var hasPlayer: Bool { current != nil || !queue.manual.isEmpty }
     #endif
@@ -112,6 +125,9 @@ final class PodcastPlayer {
     func useAccount() {
         let key = libraryOwner
         guard owner != key else { return }
+        #if os(iOS)
+        setSleepTimer(.off)
+        #endif
         save()
         clearItem()
         nextResumePosition = nil
@@ -137,6 +153,7 @@ final class PodcastPlayer {
         listeningSync?.cancel()
         listeningSync = nil
         #if os(iOS)
+        setSleepTimer(.off)
         queue = PlaybackQueue()
         #endif
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -328,6 +345,28 @@ final class PodcastPlayer {
     }
 
     #if os(iOS)
+    func setSleepTimer(_ timer: SleepTimer) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimer = timer
+        guard case let .interval(_, deadline) = timer else { return }
+        sleepTask = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
+            catch { return }
+            self?.checkSleepTimer()
+        }
+    }
+
+    func checkSleepTimer() {
+        guard sleepTimer.expired else { return }
+        setSleepTimer(.off)
+        guard playing || loading || playbackRequested else { return }
+        pause()
+        // A pending end notification must not advance the queue after the deadline.
+        clearItem()
+        setAudioSession(active: false)
+    }
+
     private func pruneFinishedUpcoming() {
         if queue.removeFinished(fromUpcoming: isFinished) { saveSession() }
     }
@@ -450,6 +489,9 @@ final class PodcastPlayer {
     }
 
     private func start(_ episode: Episode, from queue: QueueSource, at offset: Double? = nil, useOriginalStream: Bool = false) {
+        #if os(iOS)
+        if !playing && !loading { checkSleepTimer() }
+        #endif
         if playing { save(publish: true) }
         let replay = isFinished(episode)
         clearItem()
@@ -492,6 +534,10 @@ final class PodcastPlayer {
                 }
                 try await activation.value
                 try Task.checkCancellation()
+                #if os(iOS)
+                checkSleepTimer()
+                try Task.checkCancellation()
+                #endif
                 if replay {
                     history.markUnplayed(episode.id)
                     persist()
@@ -555,6 +601,11 @@ final class PodcastPlayer {
         saveSession()
         publishNowPlaying()
         #if os(iOS)
+        if sleepTimer == .endOfEpisode || sleepTimer.expired {
+            setSleepTimer(.off)
+            setAudioSession(active: false)
+            return
+        }
         migrateContinuationIfAvailable()
         while let next = queue.manual.first {
             if !library.hasAccess(to: next) {
@@ -634,6 +685,9 @@ final class PodcastPlayer {
 
     private func resume() {
         guard let current, !loading, !playing else { return }
+        #if os(iOS)
+        checkSleepTimer()
+        #endif
         guard engine.currentItem != nil else {
             #if os(watchOS)
             start(current, from: source)

@@ -128,10 +128,33 @@ struct PlayerSheet: View {
             .accessibilityLabel("Playback position")
             HStack {
                 Text(clock(dragging ?? player.position))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Text("−" + clock(max(0, player.duration - (dragging ?? player.position))))
-            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                let remaining = max(0, player.duration - (dragging ?? player.position))
+                switch player.sleepTimer {
+                case .off:
+                    Text("−" + clock(remaining)).foregroundStyle(.secondary)
+                case .endOfEpisode:
+                    sleepCountdown(remaining)
+                case .interval(_, let deadline):
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let time = ContinuousClock.now.duration(to: deadline).components
+                        sleepCountdown(Double(time.seconds + (time.attoseconds > 0 ? 1 : 0)))
+                    }
+                }
+            }.font(.caption.monospacedDigit())
         }
+    }
+
+    private func sleepCountdown(_ seconds: Double) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "zzz")
+            Text(clock(seconds))
+        }
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(Text(Duration.seconds(Int(max(0, seconds))), format: .units(allowed: [.hours, .minutes, .seconds], width: .wide)))
     }
 
     private var controls: some View {
@@ -139,6 +162,7 @@ struct PlayerSheet: View {
         return Grid(horizontalSpacing: 0, verticalSpacing: 12) {
             GridRow {
                 PlaybackSpeedMenu()
+                    .foregroundStyle(player.speed == 1 ? Color.secondary : Color.primary)
                 Button { player.seek(player.position - 15) } label: {
                     Image(systemName: "gobackward.15").font(.title).frame(width: 44, height: 44)
                 }
@@ -166,8 +190,8 @@ struct PlayerSheet: View {
                 }
                 .accessibilityLabel("Skip forward 30 seconds")
                 .disabled(transportDisabled)
-                // Reserve the column opposite playback speed for the sleep timer.
-                Color.clear.frame(height: 0)
+                SleepTimerMenu()
+                    .disabled(player.current == nil)
             }
             .frame(maxWidth: .infinity)
 
@@ -190,6 +214,57 @@ struct PlayerSheet: View {
 
     private func clock(_ seconds: Double) -> String {
         Duration.seconds(Int(max(0, seconds))).formatted(.time(pattern: .minuteSecond).locale(AppLocalization.locale))
+    }
+}
+
+private struct SleepTimerMenu: View {
+    @Environment(PodcastPlayer.self) private var player
+
+    private var selectedMinutes: Int? {
+        if case let .interval(minutes, _) = player.sleepTimer { return minutes }
+        return nil
+    }
+
+    private func intervalTitle(_ minutes: Int) -> Text {
+        Text(Duration.seconds(minutes * 60), format: .units(allowed: [.hours, .minutes], width: .wide))
+    }
+
+    private var selection: Text {
+        if let selectedMinutes { return intervalTitle(selectedMinutes) }
+        return player.sleepTimer == .off ? Text("Off") : Text("When episode ends")
+    }
+
+    var body: some View {
+        let active = player.sleepTimer != .off
+        Menu {
+            Toggle("When episode ends", isOn: Binding(
+                get: { player.sleepTimer == .endOfEpisode },
+                set: { _ in player.setSleepTimer(.endOfEpisode) }
+            ))
+            ForEach([60, 45, 30, 15, 10, 5], id: \.self) { minutes in
+                // Selecting the checked interval again restarts it from now.
+                Toggle(isOn: Binding(get: { selectedMinutes == minutes }, set: { _ in
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(minutes * 60))
+                    player.setSleepTimer(.interval(minutes: minutes, deadline: deadline))
+                })) {
+                    intervalTitle(minutes)
+                }
+            }
+            Toggle("Off", isOn: Binding(
+                get: { player.sleepTimer == .off },
+                set: { _ in player.setSleepTimer(.off) }
+            ))
+        } label: {
+            Image(systemName: "moon.zzz.fill")
+                .font(.title3)
+                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .shadow(color: .primary.opacity(active ? 0.35 : 0), radius: 3)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(selection)
     }
 }
 
