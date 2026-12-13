@@ -65,6 +65,7 @@ struct LibraryScreen: View {
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.scenePhase) private var phase
     @State private var tab = LibraryTab.home
+    @State private var padPlayerHeight: CGFloat = 0
     @State private var path = [LibraryRoute]()
     @State private var libraryPath = [LibraryRoute]()
     @State private var searchPath = [LibraryRoute]()
@@ -164,8 +165,7 @@ struct LibraryScreen: View {
     @ViewBuilder private var tabsWithPlayer: some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             if #available(iOS 18.0, *) {
-                modernTabs
-                    .safeAreaInset(edge: .bottom, spacing: 0) { padPlayer }
+                withPadPlayer(modernTabs)
             } else {
                 legacyTabs
             }
@@ -185,19 +185,31 @@ struct LibraryScreen: View {
     private var legacyTabs: some View {
         TabView(selection: $tab) {
             ForEach(LibraryTab.allCases, id: \.self) { item in
-                screen(for: item)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if UIDevice.current.userInterfaceIdiom == .pad {
-                            padPlayer
-                        } else if player.hasPlayer {
-                            MiniPlayer(inline: false)
-                                .padding(.vertical, 4)
-                                .background(.regularMaterial)
+                Group {
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        withPadPlayer(screen(for: item))
+                    } else {
+                        screen(for: item).safeAreaInset(edge: .bottom, spacing: 0) {
+                            if player.hasPlayer {
+                                MiniPlayer(inline: false)
+                                    .padding(.vertical, 4)
+                                    .background(.regularMaterial)
+                            }
                         }
                     }
-                    .tabItem { Label { Text(item.title) } icon: { Image(systemName: item.icon) } }
-                    .tag(item)
+                }
+                .tabItem { Label { Text(item.title) } icon: { Image(systemName: item.icon) } }
+                .tag(item)
             }
+        }
+    }
+
+    // Keep the player above navigation transitions. Apply its inset inside each
+    // destination because the tab and navigation containers can drop an outer inset.
+    private func withPadPlayer(_ content: some View) -> some View {
+        content.overlay(alignment: .bottom) {
+            VStack(spacing: 0) { padPlayer }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { padPlayerHeight = $0 }
         }
     }
 
@@ -259,41 +271,47 @@ struct LibraryScreen: View {
         }
         return NavigationStack(path: navigationPath(for: item)) {
             tabRoot(for: item, header: header)
+                .safeAreaPadding(.bottom, padPlayerHeight)
                 .modifier(TabRootHeader(header: header))
                 .navigationDestination(for: LibraryRoute.self) { route in
-                    switch route {
-                    case .homeSection(.allShows):
-                        AllShowsScreen(query: item == .search ? $searchTabShowQuery : $showSearch) {
-                            navigationPath(for: item).wrappedValue.append(.show($0))
-                        }
-                    case .category(let category):
-                        CategoryShowsScreen(category: category) { navigationPath(for: item).wrappedValue.append(.show($0)) }
-                    case .homeSection(let section):
-                        HomePage(section: section, navigate: { path.append($0) })
-                    case .show(let show):
-                        EpisodeQueryScope(key: "show." + show.id) { query in
-                            ShowScreen(episodeQuery: query, show: show) { episode, context in
-                                navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
-                            }
-                        }
-                    case .episode(let episode, let source, let context):
-                        EpisodeDetails(episode: episode, source: source, context: context, openAccount: openAccount) { show in
-                            navigationPath(for: item).wrappedValue.append(.show(show))
-                        }
-                    case .section(let section):
-                        Group {
-                            switch section {
-                            case .following: followedShowsGrid
-                            case .saved, .downloaded:
-                                EpisodeQueryScope(key: "section." + section.rawValue) { query in
-                                    CollectionEpisodes(query: query, section: section, openDetails: {
-                                        libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
-                                    }, openShow: { libraryPath.append(.show($0)) })
-                                }
-                            }
-                        }.listScreenTitle(Text(section.title))
+                    destination(for: route, in: item)
+                        .safeAreaPadding(.bottom, padPlayerHeight)
+                }
+        }
+    }
+
+    @ViewBuilder private func destination(for route: LibraryRoute, in item: LibraryTab) -> some View {
+        switch route {
+        case .homeSection(.allShows):
+            AllShowsScreen(query: item == .search ? $searchTabShowQuery : $showSearch) {
+                navigationPath(for: item).wrappedValue.append(.show($0))
+            }
+        case .category(let category):
+            CategoryShowsScreen(category: category) { navigationPath(for: item).wrappedValue.append(.show($0)) }
+        case .homeSection(let section):
+            HomePage(section: section, navigate: { path.append($0) })
+        case .show(let show):
+            EpisodeQueryScope(key: "show." + show.id) { query in
+                ShowScreen(episodeQuery: query, show: show) { episode, context in
+                    navigationPath(for: item).wrappedValue.append(.episode(episode, .show(show.id), context: context))
+                }
+            }
+        case .episode(let episode, let source, let context):
+            EpisodeDetails(episode: episode, source: source, context: context, openAccount: openAccount) { show in
+                navigationPath(for: item).wrappedValue.append(.show(show))
+            }
+        case .section(let section):
+            Group {
+                switch section {
+                case .following: followedShowsGrid
+                case .saved, .downloaded:
+                    EpisodeQueryScope(key: "section." + section.rawValue) { query in
+                        CollectionEpisodes(query: query, section: section, openDetails: {
+                            libraryPath.append(.episode($0, section == .saved ? .saved : .downloaded, context: $1))
+                        }, openShow: { libraryPath.append(.show($0)) })
                     }
                 }
+            }.listScreenTitle(Text(section.title))
         }
     }
 
