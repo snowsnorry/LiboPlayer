@@ -64,6 +64,7 @@ struct PlayerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var dragging: Double?
     @State private var showingQueue = false
+    let navigate: (LibraryRoute) -> Void
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -81,7 +82,9 @@ struct PlayerSheet: View {
                 Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }
                     .accessibilityLabel("Minimize player")
                 Spacer()
-                PlaybackSpeedMenu()
+                if let item = player.current {
+                    PlayerEpisodeMenu(episode: item, navigate: navigate)
+                }
             }
             if showingQueue || player.current == nil {
                 if let item = player.current {
@@ -97,48 +100,50 @@ struct PlayerSheet: View {
                     .frame(maxHeight: 360).frame(maxWidth: .infinity, maxHeight: .infinity)
                 titles(item)
             }
-            transport
-                .disabled(player.current == nil)
-            HStack {
-                AudioRoutePicker().frame(width: 52, height: 44).frame(maxWidth: .infinity)
-                Button { showingQueue.toggle() } label: {
-                    Image(systemName: showingQueue ? "list.bullet.circle.fill" : "list.bullet")
-                        .font(.title2).frame(width: 52, height: 44)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Queue")
-                .accessibilityAddTraits(showingQueue ? .isSelected : [])
-                .disabled(player.current == nil)
-            }.frame(maxWidth: .infinity)
+            timeline
+            controls
         }
         .foregroundStyle(.primary)
     }
 
     private func titles(_ item: Episode) -> some View {
         VStack(alignment: .leading, spacing: 4) {
+            if item.published > 0 {
+                Text(Date(timeIntervalSince1970: item.published), format: .dateTime.day().month(.wide).year())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Text(item.name).font(showingQueue ? .headline : .title2.bold())
             if let show = player.currentShow { Text(show.name).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var transport: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 0) {
-                Slider(value: Binding(get: { min(dragging ?? player.position, max(1, player.duration)) },
-                                      set: { dragging = $0 }), in: 0...max(1, player.duration)) { editing in
-                    if !editing, let target = dragging { player.seek(target); dragging = nil }
-                }.disabled(player.loading || player.duration <= 0)
-                .accessibilityLabel("Playback position")
-                HStack {
-                    Text(clock(dragging ?? player.position))
-                    Spacer()
-                    Text("−" + clock(max(0, player.duration - (dragging ?? player.position))))
-                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 36) {
-                Button { player.seek(player.position - 15) } label: { Image(systemName: "gobackward.15").font(.title) }
-                    .accessibilityLabel("Skip back 15 seconds")
+    private var timeline: some View {
+        VStack(spacing: 0) {
+            Slider(value: Binding(get: { min(dragging ?? player.position, max(1, player.duration)) },
+                                  set: { dragging = $0 }), in: 0...max(1, player.duration)) { editing in
+                if !editing, let target = dragging { player.seek(target); dragging = nil }
+            }.disabled(player.current == nil || player.loading || player.duration <= 0)
+            .accessibilityLabel("Playback position")
+            HStack {
+                Text(clock(dragging ?? player.position))
+                Spacer()
+                Text("−" + clock(max(0, player.duration - (dragging ?? player.position))))
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+
+    private var controls: some View {
+        let transportDisabled = player.current == nil || player.loading
+        return Grid(horizontalSpacing: 0, verticalSpacing: 12) {
+            GridRow {
+                PlaybackSpeedMenu()
+                Button { player.seek(player.position - 15) } label: {
+                    Image(systemName: "gobackward.15").font(.title).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Skip back 15 seconds")
+                .disabled(transportDisabled)
                 Button { player.toggle() } label: {
                     Group {
                         if player.loading {
@@ -155,10 +160,32 @@ struct PlayerSheet: View {
                     .font(.system(size: 44))
                     .frame(width: 52, height: 58)
                 }
-                Button { player.seek(player.position + 30) } label: { Image(systemName: "goforward.30").font(.title) }
-                    .accessibilityLabel("Skip forward 30 seconds")
-            }.frame(maxWidth: .infinity).disabled(player.loading)
+                .disabled(transportDisabled)
+                Button { player.seek(player.position + 30) } label: {
+                    Image(systemName: "goforward.30").font(.title).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Skip forward 30 seconds")
+                .disabled(transportDisabled)
+                // Reserve the column opposite playback speed for the sleep timer.
+                Color.clear.frame(height: 0)
+            }
+            .frame(maxWidth: .infinity)
+
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                AudioRoutePicker().frame(width: 52, height: 44)
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Button { showingQueue.toggle() } label: {
+                    Image(systemName: showingQueue ? "list.bullet.circle.fill" : "list.bullet")
+                        .font(.title2).frame(width: 52, height: 44)
+                }
+                .accessibilityLabel("Queue")
+                .accessibilityAddTraits(showingQueue ? .isSelected : [])
+                .disabled(player.current == nil)
+            }
         }
+        .frame(maxWidth: 390)
+        .padding(.horizontal, -12)
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -178,6 +205,8 @@ private struct PlaybackSpeedMenu: View {
             }
         } label: {
             Text(verbatim: "\(player.speed.formatted(.number.locale(AppLocalization.locale)))×").font(.headline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Playback speed")
@@ -190,8 +219,7 @@ struct PadMiniPlayer: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
-    let openDetails: () -> Void
-    let openShow: (Show) -> Void
+    let navigate: (LibraryRoute) -> Void
 
     var body: some View {
         let narrow = sizeClass == .compact || typeSize.isAccessibilitySize
@@ -199,14 +227,17 @@ struct PadMiniPlayer: View {
         let bar = Group {
             if narrow {
                 VStack(spacing: 0) {
-                    HStack { nowPlaying; episodeMenu }
+                    HStack {
+                        nowPlaying
+                        PlayerEpisodeMenu(episode: episode, navigate: navigate)
+                    }
                     transport
                 }
             } else {
                 HStack(spacing: 14) {
                     transport
                     nowPlaying
-                    episodeMenu
+                    PlayerEpisodeMenu(episode: episode, navigate: navigate)
                 }
             }
         }
@@ -264,10 +295,18 @@ struct PadMiniPlayer: View {
         }
         .accessibilityHint("Open player")
     }
+}
 
-    private var episodeMenu: some View {
+private struct PlayerEpisodeMenu: View {
+    @Environment(PodcastPlayer.self) private var player
+    let episode: Episode
+    let navigate: (LibraryRoute) -> Void
+
+    var body: some View {
         Menu {
-            EpisodeMenuActions(episode: episode, openDetails: openDetails, openShow: openShow)
+            EpisodeMenuActions(episode: episode, openDetails: {
+                navigate(.episode(episode, player.source))
+            }, openShow: { navigate(.show($0)) })
         } label: {
             Image(systemName: "ellipsis").font(.title3.weight(.semibold))
                 .frame(width: 44, height: 44)
@@ -276,7 +315,6 @@ struct PadMiniPlayer: View {
         .accessibilityValue(Text(verbatim: episode.name))
     }
 }
-
 
 private struct AudioRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView { AVRoutePickerView() }

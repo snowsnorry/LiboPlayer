@@ -116,7 +116,10 @@ struct LibraryScreen: View {
                 player.useAccount()
             }
             .onChange(of: phase) { _, phase in if phase != .active { player.save(publish: player.playing) } }
-            .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) { PlayerSheet().presentationDragIndicator(.visible) }
+            .sheet(isPresented: Binding(get: { player.expanded }, set: { player.expanded = $0 })) {
+                PlayerSheet(navigate: navigateFromPlayer)
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: guestOfferPresented) {
                 if let session = guestOfferSession {
                     GuestLibraryOffer(name: library.profile?.name, transfer: {
@@ -215,13 +218,22 @@ struct LibraryScreen: View {
 
     @ViewBuilder private var padPlayer: some View {
         if let episode = player.current {
-            PadMiniPlayer(episode: episode, openDetails: {
-                navigationPath(for: tab).wrappedValue.append(.episode(episode, player.source))
-            }, openShow: { show in
-                navigationPath(for: tab).wrappedValue.append(.show(show))
-            })
+            PadMiniPlayer(episode: episode, navigate: navigateFromPlayer)
         } else if player.hasPlayer {
             MiniPlayer(inline: false).padding(.horizontal)
+        }
+    }
+
+    private func navigateFromPlayer(_ route: LibraryRoute) {
+        player.expanded = false
+        let path = navigationPath(for: tab)
+        switch (path.wrappedValue.last, route) {
+        case let (.episode(current, _, _), .episode(target, _, _)) where current.id == target.id:
+            return
+        case let (.show(current), .show(target)) where current.id == target.id:
+            return
+        default:
+            path.wrappedValue.append(route)
         }
     }
 
