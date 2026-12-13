@@ -140,9 +140,21 @@ struct PlayerSheet: View {
                 Button { player.seek(player.position - 15) } label: { Image(systemName: "gobackward.15").font(.title) }
                     .accessibilityLabel("Skip back 15 seconds")
                 Button { player.toggle() } label: {
-                    if player.loading { ProgressView().frame(width: 52, height: 58) }
-                    else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 44)).frame(width: 52, height: 58) }
-                }.accessibilityLabel(player.playing ? Text("Pause") : Text("Play"))
+                    Group {
+                        if player.loading {
+                            ProgressView().accessibilityLabel("Loading audio…")
+                        } else if player.playing {
+                            Label("Pause", systemImage: "pause.fill")
+                        } else if player.isAtEnd {
+                            Label("Replay", systemImage: "arrow.clockwise")
+                        } else {
+                            Label("Play", systemImage: "play.fill")
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 44))
+                    .frame(width: 52, height: 58)
+                }
                 Button { player.seek(player.position + 30) } label: { Image(systemName: "goforward.30").font(.title) }
                     .accessibilityLabel("Skip forward 30 seconds")
             }.frame(maxWidth: .infinity).disabled(player.loading)

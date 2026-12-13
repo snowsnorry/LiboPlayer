@@ -61,6 +61,7 @@ final class PodcastPlayer {
     private(set) var loading = false
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
+    var isAtEnd: Bool { duration > 0 && position >= duration }
     private(set) var speed: Float = 1
     #if os(iOS)
     private(set) var queue = PlaybackQueue()
@@ -637,7 +638,7 @@ final class PodcastPlayer {
             #if os(watchOS)
             start(current, from: source)
             #else
-            start(current, from: source, at: duration > 0 && position >= duration ? 0 : position)
+            start(current, from: source, at: isAtEnd ? 0 : position)
             #endif
             return
         }
