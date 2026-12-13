@@ -487,27 +487,13 @@ struct ShowGrid: View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
             ForEach(shows) { show in
                 Button { openShow(show) } label: {
-                    tile(for: show)
+                    ShowTile(show: show)
                         .padding(8)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.borderless)
                 .tint(.primary)
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
-                .contextMenu {
-                    ControlGroup {
-                        ShowFollowButton(show: show)
-                        ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Divider()
-                    Button("Go to Show", systemImage: "dot.radiowaves.left.and.right") { openShow(show) }
-                } preview: {
-                    tile(for: show)
-                        .padding(16)
-                        .frame(idealWidth: 360)
-                }
+                .showContextMenu(for: show, openShow: openShow)
             }
         }
         .padding(.horizontal, 10)
@@ -521,13 +507,37 @@ struct ShowGrid: View {
         }
         return [column, column]
     }
+}
 
-    private func tile(for show: Show) -> some View {
+private struct ShowTile: View {
+    let show: Show
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Cover(artwork: show.artwork, radius: 12)
             Text(show.name).font(.subheadline.weight(.semibold)).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func showContextMenu(for show: Show, openShow: @escaping (Show) -> Void) -> some View {
+        contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
+            .contextMenu {
+                ControlGroup {
+                    ShowFollowButton(show: show)
+                    ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Divider()
+                Button("Go to Show", systemImage: "dot.radiowaves.left.and.right") { openShow(show) }
+            } preview: {
+                ShowTile(show: show)
+                    .padding(16)
+                    .frame(idealWidth: 360)
+            }
     }
 }
 

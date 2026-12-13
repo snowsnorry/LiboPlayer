@@ -55,7 +55,13 @@ struct HomePage: View {
             shelf(.top, count: topShows.count) {
                 rail {
                     ForEach(topShows) { show in
-                        tile(show.name, artwork: show.artwork) { navigate(.show(show)) }.frame(width: cardWidth)
+                        tile(show.name, artwork: show.artwork) { navigate(.show(show)) }
+                            .frame(width: cardWidth)
+                            // Keep the title inside the rounded preview without changing the rail spacing.
+                            .padding(6)
+                            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+                            .showContextMenu(for: show) { navigate(.show($0)) }
+                            .padding(-6)
                     }
                 }
             }
@@ -171,7 +177,10 @@ struct HomePage: View {
             LazyHStack(alignment: .top, spacing: 12) {
                 cards()
             }.padding(.horizontal)
-        }.scrollIndicators(.hidden).buttonStyle(.plain)
+        }
+        .scrollClipDisabled()
+        .scrollIndicators(.hidden)
+        .buttonStyle(.plain)
     }
 
     private func shelf<Content: View>(_ section: HomeSection, count: Int, @ViewBuilder content: () -> Content) -> some View {
