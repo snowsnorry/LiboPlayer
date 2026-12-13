@@ -3,6 +3,7 @@ import SwiftUI
 struct EpisodeSearchScreen: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accentFillLabelColor) private var accentFillLabelColor
     let header: TabHeader
     let archiveError: String?
     let retryArchive: () -> Void
@@ -279,7 +280,7 @@ struct EpisodeSearchScreen: View {
                     } label: {
                         Text(choice.title)
                             .font(.headline)
-                            .foregroundStyle(filter == choice ? Color.white : .primary)
+                            .foregroundStyle(filter == choice ? accentFillLabelColor : .primary)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 40)
                             .background(filter == choice ? Color.purple : .clear, in: Capsule())

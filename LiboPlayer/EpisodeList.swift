@@ -372,7 +372,7 @@ struct EpisodeListRow: View {
         let lines = typeSize.isAccessibilitySize ? 4 : 2
         let label = Text(episode.name)
             .font(.body.weight(started ? .regular : .semibold))
-            .foregroundStyle(played ? secondaryColor : Color.primary)
+            .foregroundStyle(.primary)
         Group {
             if layout == .premiere { label }
             else { label.lineLimit(lines, reservesSpace: layout == .weekly) }

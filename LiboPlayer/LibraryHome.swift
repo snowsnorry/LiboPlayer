@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    var accentFillLabelColor: Color {
+        colorScheme == .dark && colorSchemeContrast == .increased ? .black : .white
+    }
+}
+
 extension View {
     @ViewBuilder func floatingNavigationBar() -> some View {
         if #available(iOS 26, *) {
@@ -211,6 +217,7 @@ enum LibrarySection: String, CaseIterable {
 }
 
 struct EmptyFavoritesView: View {
+    @Environment(\.accentFillLabelColor) private var accentFillLabelColor
     let browseShows: () -> Void
     var inFeed = false
 
@@ -228,10 +235,12 @@ struct EmptyFavoritesView: View {
                 Image(systemName: "heart").foregroundStyle(.secondary)
             }
         } actions: {
-            Button("Browse Shows", action: browseShows)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.top, 8)
+            Button(action: browseShows) {
+                Text("Browse Shows").foregroundStyle(accentFillLabelColor)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding(.top, 8)
         }
     }
 }
