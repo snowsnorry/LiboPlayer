@@ -370,7 +370,7 @@ private struct AllShowsScreen: View {
             if !term.isEmpty && shows.isEmpty { ContentUnavailableView.search(text: term) }
         }
         .refreshable { await library.refresh() }
-        .modifier(CatalogSearchPanel(text: $query, query: query, prompt: "Search show titles", search: $search))
+        .modifier(CatalogSearchPanel(text: $query, query: query, prompt: "Search show titles", search: search))
         .toolbar {
             if !search.isPresented {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -415,7 +415,7 @@ private struct ShowScreen: View {
     var body: some View {
         ZStack {
             if let rows = library.episodes[show.id] {
-                EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, search: $search, openShow: nil, show: show, openDetails: openDetails)
+                EpisodeList(episodes: rows, source: .show(show.id), query: $episodeQuery, search: search, openShow: nil, show: show, openDetails: openDetails)
             } else if let loadError {
                 ContentUnavailableView { Label("Couldn’t Load Episodes", systemImage: "exclamationmark.circle") }
                     description: { Text(loadError) }
@@ -429,7 +429,7 @@ private struct ShowScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show)
                     .labelStyle(.iconOnly)
-                EpisodeSearchActions(search: $search, hidesPlayed: $episodeQuery.hidesPlayed, canSearch: library.episodes[show.id] != nil)
+                EpisodeSearchActions(search: search, hidesPlayed: $episodeQuery.hidesPlayed, canSearch: library.episodes[show.id] != nil)
                 Menu {
                     ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
                         Label("Share", systemImage: "square.and.arrow.up")

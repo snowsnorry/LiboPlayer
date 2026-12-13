@@ -110,10 +110,13 @@ struct CloudEntry: Codable {
         return try JSONDecoder().decode(LibraryRegister.self, from: data)
     }
 
+    // The listening filter looks up a record per episode. Format each possible byte only once.
+    private static let hexByte = (0...255).map { String(format: "%02x", $0) }
+
     static func name(member: String, episode: String, bookmark: Bool) -> String {
         let key = [member, bookmark ? "bookmark" : "progress", episode]
         let bytes = key.map { String($0.utf8.count) + ":" + $0 }.joined()
-        return SHA256.hash(data: Data(bytes.utf8)).map { String(format: "%02x", $0) }.joined()
+        return SHA256.hash(data: Data(bytes.utf8)).map { hexByte[Int($0)] }.joined()
     }
 }
 

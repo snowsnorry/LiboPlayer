@@ -87,9 +87,12 @@ private struct PadDestinationTitle: ViewModifier {
 
 // The search field lives in an overlay to retain keyboard focus. Connect it to
 // the list's own edge effect when pinned so UIKit draws a single soft edge.
-@MainActor
+@MainActor @Observable
 final class LibrarySearchEdge {
-    weak var scrollView: UIScrollView? {
+    private(set) var height: CGFloat = 0
+    var pinned = false
+
+    @ObservationIgnored weak var scrollView: UIScrollView? {
         didSet {
             if #available(iOS 26, *), oldValue !== scrollView {
                 interaction?.scrollView = scrollView
@@ -97,10 +100,12 @@ final class LibrarySearchEdge {
         }
     }
 
-    private weak var installedEffect: (any UIInteraction)?
-    private var resizeAnchor: (offset: CGFloat, targetHeight: CGFloat)?
+    @ObservationIgnored private weak var installedEffect: (any UIInteraction)?
+    @ObservationIgnored private var resizeAnchor: (offset: CGFloat, targetHeight: CGFloat)?
 
-    func beginResizing(to height: CGFloat, preserveOffset: Bool) {
+    func resize(to height: CGFloat, preserveOffset: Bool) {
+        guard height != self.height else { return }
+        self.height = height
         resizeAnchor = nil
         guard preserveOffset, let scrollView, scrollView.contentOffset.y > -scrollView.adjustedContentInset.top else { return }
         resizeAnchor = (scrollView.contentOffset.y, height)
@@ -275,17 +280,67 @@ private struct LibrarySearchSpace: View, Animatable {
     }
 }
 
+private struct LibraryFeedHeader: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let hasEpisodes: Bool
+    let search: CatalogSearchSession
+    let searchEdge: LibrarySearchEdge
+    @Binding var hidesPlayed: Bool
+
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var controlsTrailingInset: CGFloat { isPad ? 10 : 16 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            sectionHeading
+                .textCase(nil)
+                .padding(.leading, isPad ? 24 : 16)
+                .padding(.trailing, controlsTrailingInset)
+            if hasEpisodes {
+                LibrarySearchSpace(height: searchEdge.height, edge: searchEdge)
+                    .animation(reduceMotion ? nil : CatalogSearchPresentation.animation, value: searchEdge.height)
+                    .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
+                    .padding(.leading, 8)
+                    .padding(.trailing, controlsTrailingInset)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.frame(in: .named("LibraryFeed")).minY <= 1
+        } action: { pinned in
+            if !isPad { searchEdge.pinned = pinned }
+        }
+    }
+
+    private var sectionHeading: some View {
+        HStack(spacing: 0) {
+            Text("Latest Episodes")
+                .font(isPad ? .title2.bold() : .headline)
+                .foregroundStyle(Color(uiColor: .label))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            if hasEpisodes { searchActions }
+        }
+        .frame(minHeight: 44)
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var searchActions: some View {
+        if !search.isPresented {
+            CatalogSearchButton(prompt: "Search episode titles") { search.open() }
+        }
+        EpisodeFilterMenu(hidesPlayed: $hidesPlayed, inListHeader: true)
+    }
+}
+
 struct LibraryHome: View {
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let header: TabHeader
     @Binding var query: EpisodeQuery
     @State private var searchEdge = LibrarySearchEdge()
-    @State private var searchBarHeight: CGFloat = 0
     @State private var search = CatalogSearchSession()
     @State private var linksHeight: CGFloat = 0
-    @State private var headerPinned = false
 
     let archiveError: String?
     let retryArchive: () -> Void
@@ -300,7 +355,6 @@ struct LibraryHome: View {
     }
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-    private var controlsTrailingInset: CGFloat { isPad ? 10 : 16 }
 
     var body: some View {
         let displayedQuery = query
@@ -312,13 +366,13 @@ struct LibraryHome: View {
                 .listSectionSpacing(0)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await library.refresh() }
-                .anchoredSearchField(isPresented: search.isPresented, onHeightChange: { height in
-                    if search.isPresented { resizeSearchSpace(to: height) }
+                .anchoredSearchField(search: search, onHeightChange: { height in
+                    if search.isPresented { searchEdge.resize(to: height, preserveOffset: !search.returnToTop) }
                 }) { searchField }
                 .onChange(of: displayedQuery, initial: true) { previous, current in
                     if previous != current { searchEdge.releaseScrollOffset() }
                     search.update(text: current.title, changed: previous != current)
-                    if search.isPresented, previous.title != current.title, headerPinned, let first = results.first {
+                    if search.isPresented, previous.title != current.title, searchEdge.pinned, let first = results.first {
                         proxy.scrollTo(first.id, anchor: .top)
                     }
                 }
@@ -333,7 +387,7 @@ struct LibraryHome: View {
             if isPad, #available(iOS 18, *) {
                 list.onScrollGeometryChange(for: Bool.self) { scroll in
                     linksHeight > 0 && scroll.contentOffset.y + scroll.contentInsets.top >= linksHeight
-                } action: { _, pinned in headerPinned = pinned }
+                } action: { _, pinned in searchEdge.pinned = pinned }
             } else {
                 list
             }
@@ -373,38 +427,15 @@ struct LibraryHome: View {
     }
 
     private var feedHeader: some View {
-        VStack(spacing: 0) {
-            sectionHeading
-                .textCase(nil)
-                .padding(.leading, isPad ? 24 : 16)
-                .padding(.trailing, controlsTrailingInset)
-            if hasEpisodes {
-                LibrarySearchSpace(height: searchBarHeight, edge: searchEdge)
-                    .animation(reduceMotion ? nil : CatalogSearchPresentation.animation, value: searchBarHeight)
-                    .anchorPreference(key: SearchBarBounds.self, value: .bounds) { $0 }
-                    .padding(.leading, 8)
-                    .padding(.trailing, controlsTrailingInset)
-            }
-        }
-        .listRowInsets(EdgeInsets())
-        .onGeometryChange(for: Bool.self) { geometry in
-            geometry.frame(in: .named("LibraryFeed")).minY <= 1
-        } action: { pinned in
-            if !isPad { headerPinned = pinned }
-        }
+        LibraryFeedHeader(hasEpisodes: hasEpisodes, search: search, searchEdge: searchEdge,
+                          hidesPlayed: $query.hidesPlayed)
     }
 
     private var searchField: some View {
-        CatalogSearchField(text: $query.title, prompt: "Search episode titles", edge: searchEdge, pinned: headerPinned) {
+        CatalogSearchField(text: $query.title, prompt: "Search episode titles", edge: searchEdge) {
             search.close(text: &query.title)
-            resizeSearchSpace(to: 0)
+            searchEdge.resize(to: 0, preserveOffset: !search.returnToTop)
         }
-    }
-
-    private func resizeSearchSpace(to height: CGFloat) {
-        guard height != searchBarHeight else { return }
-        searchEdge.beginResizing(to: height, preserveOffset: !search.returnToTop)
-        searchBarHeight = height
     }
 
     @ViewBuilder private var introduction: some View {
@@ -427,26 +458,6 @@ struct LibraryHome: View {
                 }
             }
         }
-    }
-
-    private var sectionHeading: some View {
-        HStack(spacing: 0) {
-            Text("Latest Episodes")
-                .font(isPad ? .title2.bold() : .headline)
-                .foregroundStyle(Color(uiColor: .label))
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
-            if hasEpisodes { searchActions }
-        }
-        .frame(minHeight: 44)
-        .buttonStyle(.borderless)
-    }
-
-    @ViewBuilder private var searchActions: some View {
-        if !search.isPresented {
-            CatalogSearchButton(prompt: "Search episode titles") { search.open() }
-        }
-        EpisodeFilterMenu(hidesPlayed: $query.hidesPlayed, inListHeader: true)
     }
 
     @ViewBuilder private var feedStatus: some View {
@@ -547,7 +558,7 @@ struct CollectionEpisodes: View {
 
     var body: some View {
         let rows = saved ? library.savedEpisodes : library.collection.downloaded
-        EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: $search, openShow: openShow, openDetails: openDetails)
+        EpisodeList(episodes: rows, source: saved ? .saved : .downloaded, query: $query, search: search, openShow: openShow, openDetails: openDetails)
             .overlay {
                 if rows.isEmpty {
                     if saved {

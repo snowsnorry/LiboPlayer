@@ -5,7 +5,7 @@ struct EpisodeList: View {
     let episodes: [Episode]
     let source: QueueSource
     @Binding var query: EpisodeQuery
-    @Binding var search: CatalogSearchSession
+    let search: CatalogSearchSession
     let openShow: ((Show) -> Void)?
     var show: Show? = nil
     let openDetails: (Episode, EpisodeListContext) -> Void
@@ -53,7 +53,7 @@ struct EpisodeList: View {
         .modifier(CatalogSearchPanel(text: $query.title, query: query, prompt: "Search episode titles",
                                      firstEpisodeID: results.first?.id,
                                      isEpisodeCollection: source == .saved || source == .downloaded,
-                                     search: $search))
+                                     search: search))
     }
 
     private var seasonNumbers: [Int] {
@@ -143,7 +143,7 @@ private struct ShowHeader: View {
 }
 
 struct EpisodeSearchActions: View {
-    @Binding var search: CatalogSearchSession
+    let search: CatalogSearchSession
     @Binding var hidesPlayed: Bool
     var canSearch = true
 
@@ -244,7 +244,8 @@ struct EpisodeListRow: View {
         let show = library.show(for: episode)
         let artwork = episode.artwork ?? show?.artwork ?? player.currentShow.flatMap { $0.id == episode.showID ? $0.artwork : nil }
         let played = player.isFinished(episode)
-        Group {
+        // Give List one row per episode so it can skip evaluating offscreen bodies.
+        VStack(spacing: 0) {
             if layout == .weekly {
                 content(show: show, artwork: artwork, played: played)
                     .padding(16)

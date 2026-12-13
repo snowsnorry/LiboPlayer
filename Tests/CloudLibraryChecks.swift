@@ -42,6 +42,11 @@ enum CloudLibraryChecks {
     }
 
     @MainActor static func main() throws {
+        // Existing records must remain addressable by the same lowercase SHA-256 names.
+        precondition(CloudEntry.name(member: "studio", episode: "e", bookmark: false)
+                     == "2678d86e557d07414e81e5b8a11171cbd65acb1cab5bc7e363e8ad8e1917bba0")
+        precondition(CloudEntry.name(member: "studio", episode: "e", bookmark: true)
+                     == "1f66ac54d6c3a853101bc500b9d41e67a275df78e00da4fe1c4c5e82b3d696fb")
         let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try checkMissedZoneChanges(in: root)

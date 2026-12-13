@@ -1,22 +1,23 @@
 import SwiftUI
 import UIKit
 
-struct CatalogSearchSession {
+@MainActor @Observable
+final class CatalogSearchSession {
     private(set) var isPresented = false
     private var changed = false
     var returnToTop = false
 
-    mutating func open() {
+    func open() {
         changed = false
         isPresented = true
     }
 
-    mutating func update(text: String, changed queryChanged: Bool) {
+    func update(text: String, changed queryChanged: Bool) {
         if !text.isEmpty { isPresented = true }
         if isPresented && queryChanged { changed = true }
     }
 
-    mutating func close(text: inout String) {
+    func close(text: inout String) {
         returnToTop = changed || !text.isEmpty
         text = ""
         isPresented = false
@@ -59,12 +60,13 @@ struct CatalogSearchPresentation: ViewModifier {
 
 extension View {
     // A single field outside recycled list headers keeps its keyboard and selection.
-    func anchoredSearchField<Field: View>(isPresented: Bool, onHeightChange: @escaping (CGFloat) -> Void,
+    func anchoredSearchField<Field: View>(search: CatalogSearchSession, onHeightChange: @escaping (CGFloat) -> Void,
                                           @ViewBuilder field: @escaping () -> Field) -> some View {
         overlayPreferenceValue(SearchBarBounds.self) { anchor in
             GeometryReader { geometry in
                 if let anchor {
                     let bounds = geometry[anchor]
+                    let isPresented = search.isPresented
                     ZStack(alignment: .topLeading) {
                         if isPresented {
                             field()
@@ -85,13 +87,12 @@ struct CatalogSearchField: View {
     @Binding var text: String
     let prompt: LocalizedStringResource
     var edge: LibrarySearchEdge? = nil
-    var pinned = false
     var isActive: Binding<Bool> = .constant(true)
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            CatalogSearchBar(text: $text, prompt: prompt, edge: edge, pinned: pinned, isActive: isActive)
+            CatalogSearchBar(text: $text, prompt: prompt, edge: edge, pinned: edge?.pinned ?? false, isActive: isActive)
             if isActive.wrappedValue { closeButton }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -123,7 +124,7 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
     let prompt: LocalizedStringResource
     var firstEpisodeID: String? = nil
     var isEpisodeCollection = false
-    @Binding var search: CatalogSearchSession
+    let search: CatalogSearchSession
 
     @ViewBuilder private var searchField: some View {
         if search.isPresented {
@@ -138,13 +139,11 @@ struct CatalogSearchPanel<Query: Equatable>: ViewModifier {
         let list = content.scrollDismissesKeyboard(.interactively)
         ScrollViewReader { proxy in
             Group {
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    // Keep the list scrolling underneath both the title and the search field.
-                    if #available(iOS 26, *) {
-                        list.safeAreaBar(edge: .top, spacing: 0) { searchField }
-                    } else {
-                        list.safeAreaInset(edge: .top, spacing: 0) { searchField }
-                    }
+                if #available(iOS 26, *) {
+                    // Keep the list scrolling beneath both the navigation bar and the search field.
+                    list.safeAreaBar(edge: .top, spacing: 0) { searchField }
+                } else if UIDevice.current.userInterfaceIdiom == .pad {
+                    list.safeAreaInset(edge: .top, spacing: 0) { searchField }
                 } else {
                     VStack(spacing: 0) {
                         searchField
