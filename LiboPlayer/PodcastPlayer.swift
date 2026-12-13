@@ -7,7 +7,7 @@ import UIKit
 enum QueueSource: Codable, Hashable {
     case latestEpisodes, saved, downloaded, show(String)
     #if os(iOS)
-    case search, home, investigation(String)
+    case search, home, history, investigation(String)
 
     static func homeSection(_ section: HomeSection?) -> QueueSource {
         if case .investigation(let id) = section { return .investigation(id) }
@@ -92,7 +92,7 @@ final class PodcastPlayer {
     init(library: PodcastLibrary) {
         self.library = library
         owner = libraryOwner
-        studioPlays.useAccount(library.account)
+        studioPlays.useAccount(library.account, guestOwner: owner)
         restoreHistory()
         restoreSession()
         network.pathUpdateHandler = { [weak self] path in
@@ -148,7 +148,7 @@ final class PodcastPlayer {
         listeningSync?.cancel()
         listeningSync = nil
         owner = key
-        studioPlays.useAccount(library.account)
+        studioPlays.useAccount(library.account, guestOwner: owner)
         restoreHistory()
         restoreSession()
         for entry in library.entries.values { applyProgress(entry) }
@@ -286,12 +286,15 @@ final class PodcastPlayer {
         }
     }
 
-    private func samplePlay(rate: Float = 0) {
+    private func samplePlay(rate: Float = 0, checkpoint: Bool = false) {
         guard studioPlays.needsSamples, owner == libraryOwner, pendingSeekPosition == nil,
               engine.currentItem != nil else { return }
-        if studioPlays.sample(position: engine.currentTime().seconds, rate: rate) {
-            sendPendingPlays()
+        let reached = studioPlays.sample(position: engine.currentTime().seconds, rate: rate)
+        if reached || checkpoint || rate == 0, let current,
+           let started = studioPlays.takeHistoryCheckpoint(for: current.id) {
+            library.recordListening(current, started: started)
         }
+        if reached { sendPendingPlays() }
     }
 
     private func sendPendingPlays() {
@@ -341,6 +344,7 @@ final class PodcastPlayer {
 
     func save(publish: Bool = false) {
         guard let current, !loading, engine.currentItem != nil else { return }
+        if publish && playing { samplePlay(rate: speed, checkpoint: true) }
         let seconds = pendingSeekPosition ?? engine.currentTime().seconds
         guard seconds.isFinite, seconds >= 0 else { return }
         position = seconds
@@ -406,6 +410,7 @@ final class PodcastPlayer {
     }
 
     func candidates(after episode: Episode, from source: QueueSource, in rows: [Episode]) -> [Episode] {
+        if source == .history { return [] }
         if case .investigation = source {
             return queue.candidates(after: episode, in: rows, towardStart: false, limit: rows.count, finished: isFinished)
         }
@@ -428,7 +433,7 @@ final class PodcastPlayer {
         case .saved: rows = library.savedEpisodes
         case .downloaded: rows = library.collection.downloaded
         case .investigation(let id): rows = library.homeEpisodes(for: .investigation(id), player: self)
-        case .search, .home: rows = []
+        case .search, .home, .history: rows = []
         }
         if case .catalog(let query) = context {
             return candidates(after: episode, from: source, in: query.results(in: rows, isFinished: isFinished))
@@ -497,10 +502,22 @@ final class PodcastPlayer {
         guard !episode.locked else { message = LibraryError.locked.errorDescription; return }
         guard current?.id != episode.id || !loading else { return }
         expanded = false
+        // Only a deliberate selection starts over after a removal. Transport callbacks,
+        // stream retries and ordinary pauses cannot resurrect the deleted session.
+        if !playing, current?.id == episode.id, let started = studioPlays.sessionStart,
+           !library.entries.acceptsListen(episode.id, started: started, member: library.libraryMember) {
+            studioPlays.select(nil)
+            studioPlays.select(episode)
+        }
         #if os(iOS)
         let replay = engine.currentItem == nil && isFinished(episode) && position >= duration
         if current?.id == episode.id && !replay {
-            if !playing, case .investigation = source, let following {
+            if !playing, source == .history {
+                self.source = source
+                needsLegacyContinuation = false
+                queue.begin(episode, followedBy: [])
+                saveSession()
+            } else if !playing, case .investigation = source, let following {
                 self.source = source
                 needsLegacyContinuation = false
                 queue.begin(episode, followedBy: following)

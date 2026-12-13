@@ -216,6 +216,16 @@
         }
       }
     },
+    "All listening history will be removed from synced devices. Playback positions and played status will be kept." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История прослушиваний будет удалена на всех синхронизированных устройствах. Позиции воспроизведения и отметки о прослушивании сохранятся."
+          }
+        }
+      }
+    },
     "Already subscribed?" : {
       "localizations" : {
         "ru" : {
@@ -347,12 +357,42 @@
         }
       }
     },
+    "Clear History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить"
+          }
+        }
+      }
+    },
+    "Clear Listening History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить историю"
+          }
+        }
+      }
+    },
     "Clear Search" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Очистить поиск"
+          }
+        }
+      }
+    },
+    "Clear all listening history?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить всю историю прослушиваний?"
           }
         }
       }
@@ -798,6 +838,26 @@
         }
       }
     },
+    "Episodes you listen to will appear here." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появятся выпуски, которые вы слушали."
+          }
+        }
+      }
+    },
+    "Explore Podcasts" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перейти к подкастам"
+          }
+        }
+      }
+    },
     "Favorite Shows" : {
       "localizations" : {
         "ru" : {
@@ -874,6 +934,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Спрятать прослушанные"
+          }
+        }
+      }
+    },
+    "History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История"
           }
         }
       }
@@ -964,6 +1034,16 @@
         }
       }
     },
+    "Last 7 Days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За последние 7 дней"
+          }
+        }
+      }
+    },
     "Later" : {
       "localizations" : {
         "ru" : {
@@ -1042,6 +1122,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Библиотека синхронизирована с iCloud."
+          }
+        }
+      }
+    },
+    "Listening History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История прослушиваний"
           }
         }
       }
@@ -1210,6 +1300,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Следующая страница"
+          }
+        }
+      }
+    },
+    "No Listening History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История прослушиваний пуста"
           }
         }
       }
@@ -1592,6 +1692,16 @@
         }
       }
     },
+    "Remove from History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать из истории"
+          }
+        }
+      }
+    },
     "Remove from Queue" : {
       "localizations" : {
         "ru" : {
@@ -1778,6 +1888,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Область поиска"
+          }
+        }
+      }
+    },
+    "Search history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск по выпускам и подкастам"
           }
         }
       }
@@ -2129,6 +2249,16 @@
         }
       }
     },
+    "Today" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня"
+          }
+        }
+      }
+    },
     "Top" : {
       "localizations" : {
         "ru" : {
@@ -2369,6 +2499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "По подписке Либо/Либо+"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вчера"
           }
         }
       }

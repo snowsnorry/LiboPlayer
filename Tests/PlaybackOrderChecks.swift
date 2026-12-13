@@ -7,7 +7,33 @@ struct PlaybackOrderChecks {
                 played: false, artwork: nil, track: nil)
     }
 
+    static func checkHistoryGroups() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Prague")!
+        // The last seven local days cross both a DST change and a month boundary.
+        let now = calendar.date(from: DateComponents(year: 2026, month: 4, day: 2, hour: 10))!
+        let midnight = calendar.startOfDay(for: now)
+        let dates = [0, 1, 2, 6, 7, 9, 50]
+        let items = dates.map { day -> HistoryItem in
+            let date = calendar.date(byAdding: .day, value: -day, to: midnight)!
+            let show = Show(id: "s", name: day == 2 ? "Архив" : "Шоу", artwork: nil)
+            return HistoryItem(episode: episode("item-\(day)", show: "s", date: 0), show: show, date: date)
+        }
+        func groups(_ query: EpisodeQuery) -> [HistoryItem.Group] {
+            HistoryItem.groups(items, now: now, calendar: calendar, query: query) { $0.id == "item-1" }
+        }
+        let march = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!
+        let february = calendar.date(from: DateComponents(year: 2026, month: 2, day: 1))!
+        let all = groups(EpisodeQuery())
+        precondition(all.map(\.id) == [.today, .yesterday, .week, .month(march), .month(february)])
+        precondition(all.map { $0.items.count } == [1, 1, 2, 2, 1])
+        precondition(groups(EpisodeQuery(title: "архив")).first?.items.first?.id == "item-2")
+        precondition(groups(EpisodeQuery(title: "item-1", hidesPlayed: true)).isEmpty)
+        precondition(groups(EpisodeQuery(hidesPlayed: true)).map(\.id) == [.today, .week, .month(march), .month(february)])
+    }
+
     static func main() throws {
+        checkHistoryGroups()
         let current = episode("a3", show: "A", date: 40)
         let finished = episode("b2", show: "B", date: 30)
         let partial = episode("b1", show: "B", date: 20)

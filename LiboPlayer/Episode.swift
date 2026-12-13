@@ -68,6 +68,51 @@ struct Episode: Codable, Identifiable, Hashable {
     }
 }
 
+struct HistoryItem: Identifiable {
+    let episode: Episode
+    let show: Show?
+    let date: Date
+    var id: String { episode.id }
+
+    enum Period: Hashable {
+        case today, yesterday, week, month(Date)
+    }
+
+    struct Group: Identifiable {
+        let id: Period
+        var items: [HistoryItem]
+    }
+
+    // The archive is newest first. Use local calendar days, including across DST changes.
+    static func groups(_ archive: [Self], now: Date, calendar: Calendar, query: EpisodeQuery,
+                       isFinished: (Episode) -> Bool) -> [Group] {
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let week = calendar.date(byAdding: .day, value: -6, to: today) ?? yesterday
+        let term = query.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        var groups: [Group] = []
+        var monthStart = today
+        for item in archive {
+            guard term.isEmpty || item.episode.name.localizedStandardContains(term) ||
+                    item.show?.name.localizedStandardContains(term) == true,
+                  !query.hidesPlayed || !isFinished(item.episode) else { continue }
+            let period: Period
+            if item.date >= today { period = .today }
+            else if item.date >= yesterday { period = .yesterday }
+            else if item.date >= week { period = .week }
+            else {
+                if item.date < monthStart {
+                    monthStart = calendar.dateInterval(of: .month, for: item.date)?.start ?? item.date
+                }
+                period = .month(monthStart)
+            }
+            if groups.last?.id != period { groups.append(Group(id: period, items: [])) }
+            groups[groups.count - 1].items.append(item)
+        }
+        return groups
+    }
+}
+
 struct ListeningHistory: Codable {
     static let startThreshold: Double = 5
     var appliedCloudRevision: [String: String]?

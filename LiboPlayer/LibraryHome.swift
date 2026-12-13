@@ -197,13 +197,14 @@ private struct LibrarySearchSlot: UIViewRepresentable {
 }
 
 enum LibrarySection: String, CaseIterable {
-    case following, saved, downloaded
+    case following, saved, downloaded, history
 
     var title: LocalizedStringResource {
         switch self {
         case .following: "Favorite Shows"
         case .saved: "Saved Episodes"
         case .downloaded: "Downloaded Episodes"
+        case .history: "Listening History"
         }
     }
 
@@ -212,6 +213,7 @@ enum LibrarySection: String, CaseIterable {
         case .following: "heart"
         case .saved: "bookmark"
         case .downloaded: "arrow.down.circle"
+        case .history: "clock.arrow.circlepath"
         }
     }
 }
@@ -255,6 +257,7 @@ struct LibrarySectionLabel: View {
         case .following: library.followedShowCount
         case .saved: library.savedEpisodeCount
         case .downloaded: library.collection.downloadedCount
+        case .history: 0
         }
     }
 

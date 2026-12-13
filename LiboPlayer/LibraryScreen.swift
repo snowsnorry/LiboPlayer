@@ -319,6 +319,13 @@ struct LibraryScreen: View {
             Group {
                 switch section {
                 case .following: followedShowsGrid
+                case .history:
+                    EpisodeQueryScope(key: "section.history") { query in
+                        HistoryScreen(query: query, browseShows: browseShows,
+                                      openDetails: { libraryPath.append(.episode($0, .history)) },
+                                      openShow: { libraryPath.append(.show($0)) })
+                    }
+                    .id(library.storageOwner)
                 case .saved, .downloaded:
                     EpisodeQueryScope(key: "section." + section.rawValue) { query in
                         CollectionEpisodes(query: query, section: section, openDetails: {
@@ -326,7 +333,8 @@ struct LibraryScreen: View {
                         }, openShow: { libraryPath.append(.show($0)) })
                     }
                 }
-            }.listScreenTitle(Text(section.title))
+            }.listScreenTitle(section == .history && UIDevice.current.userInterfaceIdiom == .phone
+                              ? Text("History") : Text(section.title))
         }
     }
 

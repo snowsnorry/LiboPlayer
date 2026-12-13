@@ -4,11 +4,19 @@ Libo Player is a native iPhone and iPad app for listening to [Libo/Libo podcasts
 
 ## Library
 
-Library opens with Following, Saved and Downloaded. Below them, Latest Episodes lists releases from followed shows, newest first. You can search by episode title, filter by listening status or start playback directly in the feed. In an episode list, swipe right to change its played status, or swipe left to save or download it. Either action can be undone independently.
+Library opens with Favorite Shows, Saved Episodes, Downloaded Episodes and Listening History. Below them, Latest Episodes lists releases from followed shows, newest first. You can search by episode title, filter by listening status or start playback directly in the feed. In an episode list, swipe right to change its played status, or swipe left to save or download it. Either action can be undone independently.
 
-On iPad, the collection links share a row and the search field and listening filter stay visible as you scroll. Tap the ellipsis on an episode or on the floating mini-player to open the same actions as a long press on an episode.
+On iPad, the collection links wrap into two rows or a column when space is limited. The search field and listening filter stay visible as you scroll. Tap the ellipsis on an episode or on the floating mini-player to open the same actions as a long press on an episode.
 
 Downloaded audio plays offline after restarting the app. Guest collections and each signed-in account have separate storage. Guest bookmarks, followed shows and listening progress are saved locally and sync across devices using the same private iCloud account. Guests can download free episodes. After Telegram sign-in, choose Add to Account to merge the guest library and keep downloaded files on this device. Choose Later to import from the account profile.
+
+## Listening history
+
+On iPhone and iPad, open **Library → Listening History**. Search episode and show titles or hide played episodes. Today and Yesterday show listening times, the rest of the last seven calendar days show weekdays, and older plays are grouped by month. Playing from history keeps the manual queue and starts no automatic continuation.
+
+The app keeps the latest listen per episode without a time limit, starting with this version. Playback on Apple Watch and CarPlay also counts. The five-second threshold excludes pauses and seeks. Marking an episode as played does not add it. Guests and members have separate local and iCloud histories. Guest history can be transferred with the guest library.
+
+Choose **Remove from History** from a row’s menu or **More → Clear Listening History** to clear the entire history, including filtered rows. These changes sync through iCloud and preserve playback positions, played status, bookmarks and downloads. The app never imports web history. Clearing the native history does not clear Studio’s web history.
 
 ## Listening
 

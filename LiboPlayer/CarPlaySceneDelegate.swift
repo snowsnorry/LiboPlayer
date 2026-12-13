@@ -348,8 +348,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func libraryTemplate() -> CPListTemplate {
         let title = AppLocalization.string("Library")
         let navigation: CPListSection
+        let destinations: [LibrarySection] = [.following, .saved, .downloaded]
         if #available(iOS 26, *) {
-            let destinations = LibrarySection.allCases
             let tiles = destinations.map { section in
                 CPListImageRowItemCondensedElement(image: symbol(section.icon), imageShape: .roundedRectangle,
                                                    title: AppLocalization.string(section.title), subtitle: nil, accessorySymbolName: nil)
@@ -361,7 +361,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             navigation = CPListSection(items: [shortcuts])
         } else {
-            let items = LibrarySection.allCases.map { section in
+            let items = destinations.map { section in
                 row(AppLocalization.string(section.title), image: symbol(section.icon)) { [weak self] in self?.open(section) }
             }
             navigation = CPListSection(items: items)
@@ -397,6 +397,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             })
         case .saved: openShelf(.saved)
         case .downloaded: openShelf(.downloaded)
+        case .history: break
         }
     }
 

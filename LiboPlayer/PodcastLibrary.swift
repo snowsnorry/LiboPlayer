@@ -107,7 +107,12 @@ final class PodcastLibrary {
         }
     }
     var hasGuestData: Bool {
-        isSignedIn && (!legacyProgress.isEmpty || !guestCollection.downloaded.isEmpty || guestEntries.values.contains { $0.value.winner?.action.canTransfer == true })
+        guard isSignedIn else { return false }
+        let cutoff = guestEntries.clearedThrough(member: CloudEntry.guest)
+        return !legacyProgress.isEmpty || !guestCollection.downloaded.isEmpty || guestEntries.values.contains {
+            guard let action = $0.value.winner?.action, action.canTransfer else { return false }
+            return action.listeningStart.map { $0 > cutoff } ?? true
+        }
     }
     private(set) var importingGuest = false
     var libraryMember: String { account ?? CloudEntry.guest }
@@ -250,7 +255,9 @@ final class PodcastLibrary {
     #endif
 
     func show(for episode: Episode) -> Show? {
-        shows.first { $0.id == episode.showID } ?? collection.cachedShow(episode.showID) ?? entries.values.first { $0.value.winner?.action.show?.id == episode.showID }?.value.winner?.action.show
+        if let show = shows.first(where: { $0.id == episode.showID }) ?? collection.cachedShow(episode.showID) { return show }
+        let key = CloudEntry.historyName(member: libraryMember, episode: episode.id)
+        return entries[key]?.value.winner?.action.show ?? entries.values.first { $0.value.winner?.action.show?.id == episode.showID }?.value.winner?.action.show
     }
 
     private(set) var savedEpisodeCount = 0
@@ -378,6 +385,27 @@ final class PodcastLibrary {
     func setSaved(_ saved: Bool, for episode: Episode) {
         writeAction(LibraryAction(episode: episode.offlineMetadata, bookmark: saved, show: show(for: episode)))
     }
+
+    func recordListening(_ episode: Episode, started: Double) {
+        guard entries.acceptsListen(episode.id, started: started, member: libraryMember) else { return }
+        writeAction(LibraryAction(episode: episode, show: show(for: episode), history: .listen(started: started)))
+    }
+
+    #if os(iOS)
+    func removeFromHistory(_ episode: Episode) {
+        writeAction(LibraryAction(history: .remove(episode.id)))
+    }
+
+    func clearListeningHistory() {
+        // Retire known records and also fence older plays that have yet to arrive from offline devices.
+        let removals = entries.values.compactMap { entry -> LibraryAction? in
+            guard let action = entry.value.winner?.action, action.listeningStart != nil,
+                  let episode = action.episode else { return nil }
+            return LibraryAction(history: .remove(episode.id))
+        }
+        writeActions(removals + [LibraryAction(history: .clear)])
+    }
+    #endif
 
     func removeAllSavedEpisodes() {
         let removals = entries.values.compactMap { entry -> LibraryAction? in

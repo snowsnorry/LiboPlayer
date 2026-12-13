@@ -217,6 +217,7 @@ struct EpisodeListRow: View {
     let rows: [Episode]
     var layout: Layout = .list
     var searchTerm: String? = nil
+    var listeningDate: String? = nil
     let openShow: ((Show) -> Void)?
     let openDetails: () -> Void
     @ScaledMetric(relativeTo: .caption) private var playedMarkHeight: CGFloat = 11
@@ -399,8 +400,14 @@ struct EpisodeListRow: View {
         .foregroundStyle(secondaryColor)
     }
 
-    private var episodeActions: some View {
+    @ViewBuilder private var episodeActions: some View {
         EpisodeMenuActions(episode: episode, openDetails: openDetails, openShow: openShow)
+        if source == .history {
+            Divider()
+            Button("Remove from History", systemImage: "trash", role: .destructive) {
+                library.removeFromHistory(episode)
+            }
+        }
     }
 
     private func statusIcon(_ name: String, height: CGFloat) -> some View {
@@ -414,12 +421,14 @@ struct EpisodeListRow: View {
     private func metadata(_ show: Show?, played: Bool) -> some View {
         HStack(spacing: 5) {
             if played { statusIcon("checkmark", height: playedMarkHeight).accessibilityLabel(Text(LocalizedStringResource("episode.status.played", defaultValue: "Played"))) }
-            if episode.published > 0 {
+            if let listeningDate {
+                Text(verbatim: listeningDate).layoutPriority(1)
+            } else if episode.published > 0 {
                 Text(Date(timeIntervalSince1970: episode.published), format: .dateTime.day().month().year())
                     .layoutPriority(1)
             }
             if let show {
-                if episode.published > 0 { Text("·").accessibilityHidden(true) }
+                if listeningDate != nil || episode.published > 0 { Text("·").accessibilityHidden(true) }
                 Text(show.name).lineLimit(1)
             }
         }

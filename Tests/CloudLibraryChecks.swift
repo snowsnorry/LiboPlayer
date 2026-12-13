@@ -41,6 +41,70 @@ enum CloudLibraryChecks {
         precondition(finalToken == second && otherToken == nil)
     }
 
+    @MainActor static func checkHistory(in root: URL) throws {
+        let phone = try CloudStore(url: root.appending(component: "history-phone.sqlite"))
+        let url = root.appending(component: "history-watch.sqlite")
+        let watch = try CloudStore(url: url)
+        let scope = "entries/cloud"
+        let member = "123"
+        let show = Show(id: episode.showID, name: "Archive", artwork: nil)
+        func listen(_ start: Double) -> LibraryAction {
+            var item = episode
+            item.track = "https://example.org/private"
+            item.description = "Notes"
+            return LibraryAction(episode: item, show: show, history: .listen(started: start))
+        }
+        func snapshot(_ store: CloudStore) throws -> [String: CloudEntry] {
+            Dictionary(uniqueKeysWithValues: try store.all(CloudEntry.self, scope).map { ($0.name, $0) })
+        }
+        let progress = try phone.write(progress(30), member: member, scope: scope)
+        let saved = try phone.write(bookmark(true), member: member, scope: scope)
+        let first = try phone.write(listen(10), member: member, scope: scope, time: 15)
+        precondition(Set([first.name, saved.name, progress.name]).count == 3 && first.studioMark == nil)
+        let payload = try first.encodedRegister()
+        let legacy = try JSONDecoder().decode(LibraryRegister.self, from: payload)
+        let decoded = try CloudEntry.decodeRegister(payload, member: member)
+        precondition(legacy.frontier.isEmpty && decoded == first.value)
+        _ = try watch.receive(first, scope: scope)
+        let updated = try watch.write(listen(10), member: member, scope: scope, time: 20)
+        _ = try phone.receive(updated, scope: scope)
+        let archive = try snapshot(CloudStore(url: url)).listeningArchive(member: member)
+        precondition(archive.count == 1 && archive[0].date.timeIntervalSince1970 == 20)
+        precondition(archive[0].episode.track == nil && archive[0].episode.description == nil && archive[0].show == show)
+        let remove = try phone.write(LibraryAction(history: .remove(episode.id)), member: member, scope: scope, time: 30)
+        let offlinePause = try watch.write(listen(10), member: member, scope: scope, time: 45)
+        let merged = try phone.receive(offlinePause, scope: scope)
+        let reversed = try watch.receive(remove, scope: scope)
+        precondition(merged.value == reversed.value && merged.value.winner?.action.episode == nil)
+        let removed = try snapshot(watch)
+        precondition(!removed.acceptsListen(episode.id, started: 10, member: member))
+        precondition(removed.acceptsListen(episode.id, started: 50, member: member))
+        let replay = try watch.write(listen(50), member: member, scope: scope, time: 55)
+        let clear = try phone.write(LibraryAction(history: .clear), member: member, scope: scope, time: 60)
+        _ = try phone.receive(replay, scope: scope)
+        _ = try watch.receive(clear, scope: scope)
+        let cleared = try snapshot(phone)
+        precondition(cleared.listeningArchive(member: member).isEmpty)
+        precondition(!cleared.acceptsListen(episode.id, started: 50, member: member))
+        precondition(cleared[progress.name]?.value == progress.value && cleared[saved.name]?.value == saved.value)
+        let guest = try phone.write(listen(70), member: CloudEntry.guest, scope: scope, time: 75)
+        let guestDecoded = try CloudEntry.decodeRegister(guest.encodedRegister(), member: CloudEntry.guest)
+        precondition(guestDecoded == guest.value)
+        let transfer = try phone.transferGuestEntry(guest, from: "cloud", to: member, scope: "cloud")
+        precondition(transfer?.imported?.value.winner?.time == 75 && transfer?.imported?.studioMark == nil)
+        let after = try snapshot(phone)
+        precondition(after.listeningArchive(member: member).map(\.id) == [episode.id])
+        precondition(after.listeningArchive(member: CloudEntry.guest).isEmpty)
+        precondition(after.listeningArchive(member: "other").isEmpty)
+        // A guest archive from an offline device may arrive after a clear on the member's device.
+        let lateGuest = try phone.write(listen(80), member: CloudEntry.guest, scope: scope, time: 110)
+        _ = try phone.write(LibraryAction(history: .clear), member: member, scope: scope, time: 100)
+        let lateTransfer = try phone.transferGuestEntry(lateGuest, from: "cloud", to: member, scope: "cloud")
+        precondition(lateTransfer?.imported == nil)
+        let last = try snapshot(phone)
+        precondition(last.listeningArchive(member: member).isEmpty)
+    }
+
     @MainActor static func main() throws {
         // Existing records must remain addressable by the same lowercase SHA-256 names.
         precondition(CloudEntry.name(member: "studio", episode: "e", bookmark: false)
@@ -50,6 +114,7 @@ enum CloudLibraryChecks {
         let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try checkMissedZoneChanges(in: root)
+        try checkHistory(in: root)
         var a = LibraryRegister()
         a.write(bookmark(true), device: "a")
         var b = a

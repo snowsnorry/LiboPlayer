@@ -3,6 +3,12 @@ import CryptoKit
 import SQLite3
 
 enum ListeningAction: String, Codable { case position, finished, reset, replay }
+enum HistoryChange: Codable, Equatable {
+    case listen(started: Double)
+    case remove(String)
+    case clear
+}
+
 struct LibraryAction: Codable, Equatable {
     var episode: Episode?
     var bookmark: Bool?
@@ -11,8 +17,22 @@ struct LibraryAction: Codable, Equatable {
     var show: Show?
     var following: Bool?
     var transferredTo: String?
+    var history: HistoryChange?
+
+    var listeningStart: Double? {
+        guard case .listen(let start) = history, transferredTo == nil else { return nil }
+        return start
+    }
 
     func recordName(member: String) throws -> String {
+        switch history {
+        case .clear: return CloudEntry.clearName(member: member)
+        case .remove(let id): return CloudEntry.historyName(member: member, episode: id)
+        case .listen:
+            guard let episode else { throw LibraryError.unavailable }
+            return CloudEntry.historyName(member: member, episode: episode.id)
+        case nil: break
+        }
         if let episode {
             return CloudEntry.name(member: member, episode: episode.id, bookmark: bookmark != nil)
         }
@@ -21,7 +41,7 @@ struct LibraryAction: Codable, Equatable {
     }
 
     var canTransfer: Bool {
-        transferredTo == nil && (bookmark == true || following == true || playback != nil)
+        transferredTo == nil && (bookmark == true || following == true || playback != nil || listeningStart != nil)
     }
 }
 
@@ -42,7 +62,16 @@ struct LibraryRegister: Codable, Equatable {
     var frontier: [LibraryRevision] = []
 
     var winner: LibraryRevision? {
-        frontier.max {
+        guard frontier.count > 1 else { return frontier.first }
+        // An offline pause after deletion is still part of the old session.
+        let removal = frontier.compactMap { revision -> Double? in
+            if case .remove = revision.action.history { return revision.time }
+            return nil
+        }.max()
+        return frontier.filter { revision in
+            guard let removal, let start = revision.action.listeningStart else { return true }
+            return start > removal
+        }.max {
             if $0.action.bookmark != $1.action.bookmark {
                 return $0.action.bookmark == true
             }
@@ -95,19 +124,37 @@ struct CloudEntry: Codable {
 
     // Older apps skip an empty frontier. They can keep syncing the same zone
     // without attempting to decode show follows as episode actions.
-    private struct GuestPayload: Codable {
+    private struct WrappedPayload: Codable {
         var frontier: [LibraryRevision] = []
-        let guest: LibraryRegister
+        var guest: LibraryRegister?
+        var history: LibraryRegister?
     }
 
     func encodedRegister() throws -> Data {
-        if member == Self.guest { return try JSONEncoder().encode(GuestPayload(guest: value)) }
+        // Older clients see an empty register for both members and guests.
+        if value.winner?.action.history != nil {
+            return try JSONEncoder().encode(WrappedPayload(guest: LibraryRegister(), history: value))
+        }
+        if member == Self.guest { return try JSONEncoder().encode(WrappedPayload(guest: value)) }
         return try JSONEncoder().encode(value)
     }
 
     static func decodeRegister(_ data: Data, member: String) throws -> LibraryRegister {
-        if member == guest { return try JSONDecoder().decode(GuestPayload.self, from: data).guest }
-        return try JSONDecoder().decode(LibraryRegister.self, from: data)
+        let payload = try JSONDecoder().decode(WrappedPayload.self, from: data)
+        if let history = payload.history { return history }
+        if member == guest {
+            guard let guest = payload.guest else { throw LibraryError.unavailable }
+            return guest
+        }
+        return LibraryRegister(frontier: payload.frontier)
+    }
+
+    static func historyName(member: String, episode: String) -> String {
+        name(member: member + "/history", episode: episode, bookmark: false)
+    }
+
+    static func clearName(member: String) -> String {
+        name(member: member + "/history-clear", episode: "", bookmark: false)
     }
 
     // The listening filter looks up a record per episode. Format each possible byte only once.
@@ -117,6 +164,31 @@ struct CloudEntry: Codable {
         let key = [member, bookmark ? "bookmark" : "progress", episode]
         let bytes = key.map { String($0.utf8.count) + ":" + $0 }.joined()
         return SHA256.hash(data: Data(bytes.utf8)).map { hexByte[Int($0)] }.joined()
+    }
+}
+
+extension Dictionary where Key == String, Value == CloudEntry {
+    func clearedThrough(member: String) -> Double {
+        self[CloudEntry.clearName(member: member)]?.value.winner?.time ?? -.infinity
+    }
+
+    func acceptsListen(_ id: String, started: Double, member: String) -> Bool {
+        guard started > clearedThrough(member: member) else { return false }
+        let latest = self[CloudEntry.historyName(member: member, episode: id)]?.value.winner
+        if case .remove = latest?.action.history, let latest { return started > latest.time }
+        return true
+    }
+
+    func listeningArchive(member: String, shows: [Show] = []) -> [HistoryItem] {
+        let cutoff = clearedThrough(member: member)
+        let catalog = Dictionary<String, Show>(shows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return values.compactMap { entry -> HistoryItem? in
+            guard entry.member == member, let revision = entry.value.winner,
+                  let start = revision.action.listeningStart, start > cutoff,
+                  let episode = revision.action.episode else { return nil }
+            return HistoryItem(episode: episode, show: catalog[episode.showID] ?? revision.action.show,
+                               date: Date(timeIntervalSince1970: revision.time))
+        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 }
 
@@ -250,12 +322,22 @@ final class CloudStore {
             if action.following == nil {
                 let key = try action.recordName(member: member)
                 let current = try get(CloudEntry.self, "entries/" + scope, key)?.value.winner
-                let shouldImport = action.bookmark == true ? current?.action.bookmark != true : (current?.time ?? -.infinity) < revision.time
+                var shouldImport = action.bookmark == true ? current?.action.bookmark != true : (current?.time ?? -.infinity) < revision.time
+                if let started = action.listeningStart {
+                    let guestClear = try get(CloudEntry.self, "entries/" + guestScope, CloudEntry.clearName(member: CloudEntry.guest))
+                    guard started > (guestClear?.value.winner?.time ?? -.infinity) else { return nil }
+                    let clear = try get(CloudEntry.self, "entries/" + scope, CloudEntry.clearName(member: member))
+                    if started <= (clear?.value.winner?.time ?? -.infinity) { shouldImport = false }
+                    if case .remove = current?.action.history, started <= (current?.time ?? 0) { shouldImport = false }
+                }
                 if shouldImport {
                     imported = try write(action, member: member, scope: "entries/" + scope, time: revision.time)
                 }
             }
             var consumed = action
+            if action.listeningStart != nil, let episode = action.episode {
+                consumed = LibraryAction(history: .remove(episode.id))
+            }
             consumed.transferredTo = member
             let receipt = try write(consumed, member: CloudEntry.guest, scope: "entries/" + guestScope)
             return (imported, receipt)
@@ -306,7 +388,8 @@ final class CloudStore {
         }
     }
 
-    static let libraryZoneToken = "libraryZoneToken"
+    // Revisit the zone once on upgrade. Older builds may have skipped history records.
+    static let libraryZoneToken = "libraryZoneToken.v2"
 
     func receiveLibraryPage(_ incoming: [CloudEntry], token: Data, owner: String) throws -> [CloudEntry] {
         try transaction {
