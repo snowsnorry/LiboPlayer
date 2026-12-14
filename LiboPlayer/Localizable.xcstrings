@@ -848,16 +848,6 @@
         }
       }
     },
-    "Explore Podcasts" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перейти к подкастам"
-          }
-        }
-      }
-    },
     "Favorite Shows" : {
       "localizations" : {
         "ru" : {

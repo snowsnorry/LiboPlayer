@@ -321,7 +321,7 @@ struct LibraryScreen: View {
                 case .following: followedShowsGrid
                 case .history:
                     EpisodeQueryScope(key: "section.history") { query in
-                        HistoryScreen(query: query, browseShows: browseShows,
+                        HistoryScreen(query: query,
                                       openDetails: { libraryPath.append(.episode($0, .history)) },
                                       openShow: { libraryPath.append(.show($0)) })
                     }

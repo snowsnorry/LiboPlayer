@@ -5,12 +5,10 @@ struct HistoryScreen: View {
     @Environment(PodcastPlayer.self) private var player
     @Environment(\.scenePhase) private var phase
     @Environment(\.calendar) private var calendar
-    @Environment(\.accentFillLabelColor) private var accentFillLabelColor
     @State private var now = Date()
     @State private var search = CatalogSearchSession()
     @State private var confirmingRemoval = false
     @Binding var query: EpisodeQuery
-    let browseShows: () -> Void
     let openDetails: (Episode) -> Void
     let openShow: (Show) -> Void
 
@@ -78,18 +76,8 @@ struct HistoryScreen: View {
     }
 
     private var emptyHistory: some View {
-        ContentUnavailableView {
-            Label("No Listening History", systemImage: "clock.arrow.circlepath")
-        } description: {
-            Text("Episodes you listen to will appear here.")
-        } actions: {
-            Button(action: browseShows) {
-                Text("Explore Podcasts").foregroundStyle(accentFillLabelColor)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.top, 8)
-        }
+        ContentUnavailableView("No Listening History", systemImage: "clock.arrow.circlepath",
+                               description: Text("Episodes you listen to will appear here."))
     }
 }
 
