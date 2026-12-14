@@ -47,7 +47,7 @@ struct HomePage: View {
         episodeShelf(.editors)
         if !home.investigations.isEmpty {
             shelf(.investigations, count: home.investigations.count) {
-                rail { ForEach(home.investigations) { investigationTile($0).frame(width: cardWidth) } }
+                rail { ForEach(home.investigations) { investigationTile($0, side: cardWidth) } }
             }
         }
         episodeShelf(.weekly)
@@ -55,13 +55,15 @@ struct HomePage: View {
             shelf(.top, count: topShows.count) {
                 rail {
                     ForEach(topShows) { show in
-                        tile(show.name, artwork: show.artwork) { navigate(.show(show)) }
-                            .frame(width: cardWidth)
-                            // Keep the title inside the rounded preview without changing the rail spacing.
-                            .padding(6)
-                            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
-                            .showContextMenu(for: show) { navigate(.show($0)) }
-                            .padding(-6)
+                        Button { navigate(.show(show)) } label: {
+                            tileLabel(show.name, artwork: show.artwork, side: cardWidth, count: show.episodeCount)
+                        }
+                        .accessibilityLabel(Text(verbatim: show.name))
+                        .accessibilityValue(show.episodeCount.map { Text("Total episodes: \($0)") } ?? Text(verbatim: ""))
+                        .padding(6)
+                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+                        .showContextMenu(for: show) { navigate(.show($0)) }
+                        .padding(-6)
                     }
                 }
             }
@@ -154,17 +156,26 @@ struct HomePage: View {
         }
     }
 
-    private func investigationTile(_ season: StudioHome.Investigation) -> some View {
-        tile(season.title, artwork: season.artwork) { navigate(.homeSection(.investigation(season.id))) }
+    private func investigationTile(_ season: StudioHome.Investigation, side: CGFloat? = nil) -> some View {
+        Button { navigate(.homeSection(.investigation(season.id))) } label: {
+            tileLabel(season.title, artwork: season.artwork, side: side)
+        }.buttonStyle(.plain)
     }
 
-    private func tile(_ title: String, artwork: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
-                Cover(artwork: artwork, radius: 10)
-                Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading).lineLimit(2)
-            }
-        }.buttonStyle(.plain)
+    private func tileLabel(_ title: String, artwork: String?, side: CGFloat?, count: Int? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Cover(artwork: artwork, radius: 10)
+                .frame(width: side, height: side)
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay(alignment: .bottomTrailing) {
+                    if let count { EpisodeCountBadge(count: count).padding(6) }
+                }
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .lineLimit(2, reservesSpace: side != nil)
+        }
+        .frame(width: side, alignment: .leading)
     }
 
     private var cardWidth: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 158 : 145 }
@@ -337,5 +348,31 @@ private struct CountedHeading: UIViewRepresentable {
         guard let width = proposal.width, width.isFinite else { return nil }
         let measured = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         return CGSize(width: width, height: measured.height)
+    }
+}
+
+private struct EpisodeCountBadge: View {
+    let count: Int
+
+    private var label: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "square.stack.3d.up.fill")
+            Text(verbatim: String(count)).monospacedDigit()
+        }
+        .font(.system(size: 10, weight: .semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 6)
+        .frame(height: 20)
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            label.glassEffect(.regular.tint(.black.opacity(0.35)), in: Capsule())
+                .environment(\.colorScheme, .dark)
+        } else {
+            label.background(.thinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+        }
     }
 }

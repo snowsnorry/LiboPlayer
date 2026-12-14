@@ -128,6 +128,7 @@ enum StudioPayload {
         return try feeds.sorted { timestamp($0["lastEpisode"]) > timestamp($1["lastEpisode"]) }.map { feed in
             guard let id = feed["id"] as? String, let name = feed["name"] as? String else { throw LibraryError.unavailable }
             return Show(id: id, name: name, artwork: artwork(feed, fallback: "image"), lastEpisode: published[id],
+                        episodeCount: identifier(feed["items"]).flatMap(Int.init).flatMap { $0 >= 0 ? $0 : nil },
                         feedURL: text(feed["url"]).flatMap(URL.init(string:)), shortDescription: text(feed["descriptionShort"]), fullDescription: text(feed["descriptionFull"]))
         }
     }

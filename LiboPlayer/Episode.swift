@@ -5,6 +5,7 @@ struct Show: Codable, Identifiable, Hashable {
     let artwork: String?
     var lastEpisode: Double? = nil
 
+    var episodeCount: Int? = nil
     var feedURL: URL? = nil
     var shortDescription: String? = nil
     var fullDescription: String? = nil

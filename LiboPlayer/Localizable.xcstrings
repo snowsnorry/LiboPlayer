@@ -2409,6 +2409,16 @@
         }
       }
     },
+    "Total episodes: %lld" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всего выпусков: %lld"
+          }
+        }
+      }
+    },
     "Top This Month" : {
       "localizations" : {
         "ru" : {

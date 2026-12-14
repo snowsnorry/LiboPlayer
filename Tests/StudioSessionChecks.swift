@@ -33,7 +33,7 @@ private final class FixtureAPI: URLProtocol {
             precondition(bearer == nil)
             headers["Content-Type"] = "text/html"
             body = #"""
-            <script>let feeds=[{"id":"show","name":"Show","top":true,"url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
+            <script>let feeds=[{"id":"show","name":"Show","top":true,"items":125,"url":"https://feeds.example.org/rss","descriptionShort":"Summary","descriptionFull":"Full description","pic_200":"cover","lastEpisode":{"_seconds":100}},{"id":"other","name":"Other","lastEpisode":{"_seconds":50}}]</script>
             <script>let fresh=[{"id":"first","feed":"show","createdAt":{"_seconds":210}},{"id":"second","feed":"show","createdAt":{"_seconds":200}},{"feed":"show","active":false,"createdAt":{"_seconds":500}}]</script>
             <script>let customBlocks=[{"id":"new","name":"Changing title","pic":"https://example.org/premiere.png","listing":[{"item":"b"},{"item":"a"},{"item":"b"}]}]</script>
             <script>let edChoice=[{"id":"paid","feed":"show","paid":true}]</script>
@@ -185,6 +185,7 @@ struct StudioSessionChecks {
         precondition(home.topIDs == ["show"] && home.investigations.first?.season == 4)
         checkInvestigation(home.investigations[0])
         let show = catalog.shows[0]
+        precondition(show.episodeCount == 125 && catalog.shows[1].episodeCount == nil)
         precondition(session.credential?.accountID == "123")
         precondition(session.credential?.profile?.name == "Анна Ли")
         precondition(session.credential?.profile?.username == "annali")
