@@ -23,6 +23,36 @@ struct StudioSearchResults {
     let titleMatches: Set<String>
 }
 
+struct EpisodeComment: Identifiable {
+    let id: String
+    let author: String?
+    let date: Date
+    let text: String
+}
+
+struct CommentRejection: Error {
+    let message: String
+}
+
+private struct CommentSubmission: Encodable {
+    let item: String
+    let text: String
+    let isPublic: Bool
+    let time: Double?
+
+    private enum CodingKeys: String, CodingKey { case item, text, isPublic = "public", new, time }
+
+    func encode(to encoder: Encoder) throws {
+        var body = encoder.container(keyedBy: CodingKeys.self)
+        try body.encode(item, forKey: .item)
+        try body.encode(text, forKey: .text)
+        try body.encode(isPublic, forKey: .isPublic)
+        try body.encode(true, forKey: .new)
+        // Studio expects an explicit null when there's no playback position.
+        try body.encode(time, forKey: .time)
+    }
+}
+
 enum LibraryError: LocalizedError {
     case unavailable, timedOut, offline, expired, noAudio, locked, missingResource, removedResource
     var errorDescription: String? {
@@ -94,7 +124,7 @@ final class StudioSession {
     }()
 
     private func request(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
-                         body: [String: String]? = nil, credential: StudioCredential? = nil) async throws -> Data {
+                         body: (any Encodable)? = nil, credential: StudioCredential? = nil) async throws -> Data {
         guard path.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { throw LibraryError.unavailable }
         let endpoint = path.reduce(StudioSite.home) { $0.appending(component: $1) }
         var request = URLRequest(url: query.isEmpty ? endpoint : endpoint.appending(queryItems: query))
@@ -126,7 +156,7 @@ final class StudioSession {
     }
 
     private func api(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
-                     body: [String: String]? = nil) async throws -> Data {
+                     body: (any Encodable)? = nil) async throws -> Data {
         guard let credential else { throw LibraryError.expired }
         do { return try await request(["api"] + path, method: method, query: query, body: body, credential: credential) }
         catch LibraryError.expired {
@@ -267,6 +297,36 @@ final class StudioSession {
 
     func episodeDescription(_ id: String) async throws -> String? {
         StudioPayload.description(in: try await item(id))
+    }
+
+    func comments(for item: String) async throws -> [EpisodeComment] {
+        let rows = try StudioPayload.rows(from: await api(["itemComments", item]))
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard row["item"] as? String == item, row["public"] as? Bool == true,
+                  row["active"] as? Bool != false,
+                  let id = StudioPayload.identifier(row["id"]),
+                  let text = row["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let timestamp = row["createdAt"] as? StudioPayload.Row,
+                  let seconds = timestamp["_seconds"] as? Double, seen.insert(id).inserted else { return nil }
+            let author = (row["username"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return EpisodeComment(id: id, author: author == "" ? nil : author,
+                                  date: Date(timeIntervalSince1970: seconds), text: text)
+        }
+    }
+
+    func sendComment(_ text: String, for item: String, isPublic: Bool, position: Double?,
+                     account: String) async throws -> String {
+        guard credential?.signedIn == true, credential?.accountID == account else { throw LibraryError.expired }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw LibraryError.unavailable }
+        let body = CommentSubmission(item: item, text: text, isPublic: isPublic,
+                                     time: position.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
+        let data = try await api(["itemComments"], method: "POST", body: body)
+        struct Receipt: Decodable { let success: Bool?; let comment: String }
+        let receipt = try JSONDecoder().decode(Receipt.self, from: data)
+        guard !receipt.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw LibraryError.unavailable }
+        if receipt.success == false { throw CommentRejection(message: receipt.comment) }
+        return receipt.comment
     }
 
     func episode(id: String) async throws -> Episode {

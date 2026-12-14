@@ -6,41 +6,20 @@ struct EpisodeDetails: View {
     let episode: Episode
     let source: QueueSource
     let context: EpisodeListContext?
-    let openAccount: (Episode) -> Void
+    let openAccount: (EpisodeAccountRequest) -> Void
     let openShow: (Show) -> Void
     @State private var summary: AttributedString?
     @State private var loadingDescription = false
+    @State private var returningToComments = false
 
     var body: some View {
         let episode = library.currentEpisode(self.episode)
         let show = library.show(for: episode)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Cover(artwork: episode.artwork ?? show?.artwork, radius: 14)
-                    .frame(width: 168)
-                VStack(alignment: .leading, spacing: 6) {
-                    if let show { Text(show.name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary) }
-                    Text(episode.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    if episode.published > 0 {
-                        Text(Date(timeIntervalSince1970: episode.published), format: .dateTime.day().month(.wide).year())
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                EpisodeDetailActions(episode: episode, source: source, context: context) {
-                    openAccount(episode)
-                }
-                if let summary {
-                    Divider()
-                    Text(summary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                } else if loadingDescription {
-                    ProgressView("Loading description…").font(.subheadline)
-                }
+        ScrollViewReader { scroll in
+            ScrollView {
+                content(episode, show: show, scroll: scroll)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .scrollDismissesKeyboard(.interactively)
         }
         .screenTitle(Text("Episode"), besideBackButtonOnPad: true)
         .toolbar {
@@ -53,6 +32,39 @@ struct EpisodeDetails: View {
             }
         }
         .task(id: ObjectIdentifier(library.session)) { await loadDescription() }
+    }
+
+    private func content(_ episode: Episode, show: Show?, scroll: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Cover(artwork: episode.artwork ?? show?.artwork, radius: 14)
+                .frame(width: 168)
+            VStack(alignment: .leading, spacing: 6) {
+                if let show { Text(show.name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary) }
+                Text(episode.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if episode.published > 0 {
+                    Text(Date(timeIntervalSince1970: episode.published), format: .dateTime.day().month(.wide).year())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            EpisodeDetailActions(episode: episode, source: source, context: context) {
+                openAccount(.playback(episode))
+            }
+            if let summary {
+                Divider()
+                EpisodeSummary(summary: summary)
+            } else if loadingDescription {
+                ProgressView("Loading description…").font(.subheadline)
+            }
+            Divider()
+            EpisodeComments(episodeID: episode.id, scroll: scroll, returningAfterLogin: $returningToComments) {
+                openAccount(.comments { returningToComments = true })
+            }
+            .id(library.account)
+            .id(episode.id)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
     }
 
     private func loadDescription() async {
@@ -73,6 +85,33 @@ struct EpisodeDetails: View {
         summary = StudioDescription.readableText(description)
     }
 
+}
+
+private struct EpisodeSummary: View {
+    let summary: AttributedString
+    @State private var expanded = false
+    private static let toggle = URL(string: "liboplayer:toggle-description")!
+
+    private var displayed: AttributedString {
+        guard let end = summary.characters.firstIndex(where: \.isNewline) else { return summary }
+        var text = expanded ? summary : AttributedString(summary[..<end])
+        var link = AttributedString(expanded ? AppLocalization.string("Show less") : AppLocalization.string("More"))
+        link.link = Self.toggle
+        text.append(AttributedString(" "))
+        text.append(link)
+        return text
+    }
+
+    var body: some View {
+        Text(displayed)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .environment(\.openURL, OpenURLAction { url in
+                guard url == Self.toggle else { return .systemAction }
+                expanded.toggle()
+                return .handled
+            })
+    }
 }
 
 private struct EpisodeDetailActions: View {

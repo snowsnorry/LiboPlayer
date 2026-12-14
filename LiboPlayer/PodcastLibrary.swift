@@ -478,6 +478,10 @@ final class PodcastLibrary {
         return try await reloadCatalog()
     }
 
+    func reportExpiredSession(_ source: StudioSession) {
+        if source === session, isSignedIn { needsReauthentication = true }
+    }
+
     func useCredential(_ credential: StudioCredential) async throws -> String {
         let generation = identityGeneration
         var verified = try await StudioSession().validateMember(credential)
@@ -853,7 +857,7 @@ final class PodcastLibrary {
         let state: (played: Set<String>, membership: StudioMembership?)
         do { state = try await source.memberState() }
         catch LibraryError.expired {
-            if source === session { needsReauthentication = true }
+            reportExpiredSession(source)
             throw LibraryError.expired
         }
         try Task.checkCancellation()

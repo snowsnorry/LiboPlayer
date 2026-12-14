@@ -18,6 +18,16 @@ enum LibraryRoute: Hashable {
     case episode(Episode, QueueSource, context: EpisodeListContext? = nil)
 }
 
+enum EpisodeAccountRequest {
+    case playback(Episode)
+    case comments(onSignIn: () -> Void)
+
+    var playbackEpisode: Episode? {
+        if case .playback(let episode) = self { return episode }
+        return nil
+    }
+}
+
 private extension View {
     @ViewBuilder func accountDialog<Dialog: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void,
                                                    @ViewBuilder content: @escaping () -> Dialog) -> some View {
@@ -73,7 +83,7 @@ struct LibraryScreen: View {
     @State private var guestOfferSession: String?
     @State private var showingAccount = false
     @State private var showingLogin = false
-    @State private var accountEpisode: Episode?
+    @State private var episodeRequest: EpisodeAccountRequest?
     @State private var archiveError: String?
     @State private var archiveRetry = 0
     @State private var showSearch = ""
@@ -102,7 +112,7 @@ struct LibraryScreen: View {
             }
             .onChange(of: library.storageOwner) {
                 // Only an in-place login may carry the visible episode across accounts.
-                let keepEpisode = accountEpisode != nil && library.isSignedIn
+                let keepEpisode = episodeRequest != nil && library.isSignedIn
                     && (showingLogin || completedLoginSession == library.currentCredential?.sessionID)
                 if !keepEpisode {
                     tab = .home
@@ -137,7 +147,11 @@ struct LibraryScreen: View {
                 }
             }
             .accountDialog(isPresented: $showingAccount, onDismiss: {
-                accountEpisode = nil
+                if case .comments(let onSignIn) = episodeRequest, let completedLoginSession,
+                   completedLoginSession == library.currentCredential?.sessionID {
+                    onSignIn()
+                }
+                episodeRequest = nil
                 guestOfferSession = completedLoginSession
                 completedLoginSession = nil
                 if !library.ready { Task { await library.refresh() } }
@@ -148,7 +162,7 @@ struct LibraryScreen: View {
                     AccountProfileScreen { showingLogin = true }
                 }
             }
-            .onChange(of: accountEpisode.map { library.hasAccess(to: $0) }) { _, unlocked in
+            .onChange(of: episodeRequest?.playbackEpisode.map { library.hasAccess(to: $0) }) { _, unlocked in
                 if unlocked == true { showingAccount = false }
             }
             .alert("Libo/Libo", isPresented: Binding(get: { library.message != nil || player.message != nil },
@@ -262,9 +276,9 @@ struct LibraryScreen: View {
         }
     }
 
-    private func openAccount(for episode: Episode? = nil) {
-        accountEpisode = episode
-        showingLogin = !library.isSignedIn || (episode != nil && library.needsReauthentication)
+    private func openAccount(for request: EpisodeAccountRequest? = nil) {
+        episodeRequest = request
+        showingLogin = !library.isSignedIn || (request != nil && library.needsReauthentication)
         showingAccount = true
     }
 
@@ -272,7 +286,7 @@ struct LibraryScreen: View {
         completedLoginSession = session
         // The verified profile arrives before the refreshed catalog. Avoid flashing
         // the profile for a subscriber while the episode's access is updating.
-        switch (accountEpisode?.access, library.profile?.membership) {
+        switch (episodeRequest?.playbackEpisode?.access, library.profile?.membership) {
         case (nil, _), (.subscription, .active), (.subscription, .permanent):
             showingAccount = false
         default:

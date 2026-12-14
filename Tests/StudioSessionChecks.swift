@@ -83,6 +83,40 @@ private final class FixtureAPI: URLProtocol {
             status = 404
         case ("GET", "/api/items/a"):
             body = #"{"feed":"show","name":"A","paid":true,"track":"https://example.org/audio","description":"<p>Complete notes</p>"}"#
+        case ("GET", "/api/itemComments/a"):
+            precondition(bearer == "Bearer member-fixture" || bearer == "Bearer guest-fixture")
+            precondition(request.value(forHTTPHeaderField: "webAuthed") == (bearer == "Bearer member-fixture" ? "true" : nil))
+            body = #"""
+            [
+              {"id":"c","item":"a","text":"First\nline","public":true,"username":" Ada ","createdAt":{"_seconds":10}},
+              {"id":"p","item":"a","text":"Private","public":false,"createdAt":{"_seconds":9}},
+              {"id":"d","item":"a","text":"Hidden","public":true,"active":false,"createdAt":{"_seconds":8}},
+              {"id":"b","item":"a","text":"<i>text</i>","public":true,"username":null,"createdAt":{"_seconds":7}},
+              {"id":"b","item":"a","text":"Duplicate","public":true,"createdAt":{"_seconds":7}},
+              {"id":"z","item":"other","text":"Other","public":true,"createdAt":{"_seconds":1}}
+            ]
+            """#
+        case ("GET", "/api/itemComments/empty"):
+            body = "[]"
+        case ("POST", "/api/itemComments"):
+            precondition(bearer == "Bearer member-fixture")
+            precondition(request.value(forHTTPHeaderField: "webAuthed") == "true")
+            precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+            let payload = try! JSONSerialization.jsonObject(with: requestBody()) as! [String: Any]
+            precondition(payload.count == 5 && payload["new"] as? Bool == true)
+            precondition(payload["text"] as? String == "Спасибо!\n🎧")
+            switch payload["item"] as? String {
+            case "a":
+                precondition(payload["public"] as? Bool == false && payload["time"] is NSNull)
+                body = #"{"comment":"Спасибо"}"#
+            case "public":
+                precondition(payload["public"] as? Bool == true && payload["time"] as? Double == 15.75)
+                body = #"{"success":true,"comment":"OK"}"#
+            case "rejected": body = #"{"success":false,"comment":"Ошибка"}"#
+            case "expired": status = 401
+            case "empty": body = "{}"
+            default: preconditionFailure("Unexpected comment")
+            }
         case ("GET", "/api/episodes/show"):
             body = #"[{"id":"a","name":"A","paid":true,"season":2,"seasonName":" Second season ","length":"65","track":"https://example.org/audio","createdAt":{"_seconds":300},"description":" <p>About A</p> "},{"id":"a"},{"active":false,"id":"b"},{"id":"c","paid":true,"audioguide":true,"description":" "}]"#
         case ("GET", "/api/episodes/other"):
@@ -134,6 +168,7 @@ struct StudioSessionChecks {
         do { _ = try await session.validateMember(wrong); preconditionFailure("Accepted mismatching tgId") }
         catch LibraryError.expired {}
         let catalog = try await session.catalog(using: member)
+        try await checkComments(session)
         do { _ = try await session.episode(id: "malformed"); preconditionFailure("Accepted malformed item") }
         catch LibraryError.unavailable {}
         do { _ = try await session.episode(id: "removed"); preconditionFailure("Accepted deleted item") }
@@ -260,6 +295,12 @@ struct StudioSessionChecks {
         } catch let error as URLError { precondition(error.code == .timedOut) }
         let guest = try await session.catalog(using: StudioCredential(token: "expired-fixture", signedIn: false))
         precondition(guest.account == nil && session.credential?.token == "guest-fixture")
+        let comments = try await session.comments(for: "a")
+        precondition(comments.map(\.id) == ["c", "b"])
+        do {
+            _ = try await session.sendComment("text", for: "a", isPublic: false, position: nil, account: "123")
+            preconditionFailure("Sent a comment as a guest")
+        } catch LibraryError.expired {}
         do {
             try await session.recordPlay(feed: "show", item: "a", account: "123")
             preconditionFailure("Sent a member's play as a guest")
@@ -268,6 +309,39 @@ struct StudioSessionChecks {
         let guestRows = try await session.episodes(for: show)
         precondition(guestRows[0].locked && guestRows[0].streamURL == nil)
         print("Native catalog, categories, episodes, search, playback marks and credential expiry checks passed.")
+    }
+
+    @MainActor private static func checkComments(_ session: StudioSession) async throws {
+        let comments = try await session.comments(for: "a")
+        precondition(comments.map(\.id) == ["c", "b"])
+        precondition(comments[0].author == "Ada" && comments[0].date.timeIntervalSince1970 == 10)
+        precondition(comments[0].text == "First\nline" && comments[1].author == nil && comments[1].text == "<i>text</i>")
+        let empty = try await session.comments(for: "empty")
+        precondition(empty.isEmpty)
+        func send(_ id: String, _ position: Double? = nil, account: String = "123") async throws -> String {
+            try await session.sendComment("Спасибо!\n🎧", for: id, isPublic: id == "public", position: position, account: account)
+        }
+        for position: Double? in [nil, 0, -.infinity] {
+            let message = try await send("a", position)
+            precondition(message == "Спасибо")
+        }
+        let acknowledgement = try await send("public", 15.75)
+        precondition(acknowledgement == "OK")
+        do { _ = try await send("a", account: "456"); preconditionFailure("Wrong account") }
+        catch LibraryError.expired {}
+        do {
+            _ = try await session.sendComment(" \n ", for: "a", isPublic: false, position: nil, account: "123")
+            preconditionFailure("Blank comment")
+        } catch LibraryError.unavailable {}
+        for id in ["empty", "rejected"] {
+            do { _ = try await send(id); preconditionFailure("Invalid receipt") }
+            catch is DecodingError where id == "empty" {}
+            catch let rejection as CommentRejection where id == "rejected" { precondition(rejection.message == "Ошибка") }
+        }
+        do { _ = try await send("expired"); preconditionFailure("Expired session") }
+        catch LibraryError.expired {}
+        precondition(!session.isAvailable)
+        _ = try await session.catalog(using: session.credential)
     }
 
     private static func checkInvestigation(_ investigation: StudioHome.Investigation) {
