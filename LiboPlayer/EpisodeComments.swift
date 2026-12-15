@@ -142,13 +142,20 @@ struct EpisodeComments: View {
             }
             if hasText {
                 ViewThatFits(in: .horizontal) {
-                    HStack {
-                        visibility.fixedSize()
-                        Spacer(minLength: 12)
-                        submit.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            visibility.fixedSize()
+                            Spacer(minLength: 12)
+                            submit.fixedSize()
+                        }
+                        visibilityExplanation
+                            .frame(idealWidth: 0)
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        visibility
+                        VStack(alignment: .leading, spacing: 4) {
+                            visibility
+                            visibilityExplanation
+                        }
                         submit
                     }
                 }
@@ -164,6 +171,19 @@ struct EpisodeComments: View {
             Toggle("Public", isOn: $isPublic).labelsHidden().fixedSize()
             Text("Public").accessibilityHidden(true)
         }
+    }
+
+    private var visibilityExplanation: some View {
+        Group {
+            if isPublic {
+                Text("Other listeners will see your comment once it’s published.")
+            } else {
+                Text("Your comment won’t appear in the public discussion.")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var submit: some View {

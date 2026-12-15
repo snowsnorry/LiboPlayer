@@ -1589,6 +1589,16 @@
         }
       }
     },
+    "Other listeners will see your comment once it’s published." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Комментарий будет виден другим слушателям после публикации."
+          }
+        }
+      }
+    },
     "Pause" : {
       "localizations" : {
         "ru" : {
@@ -2669,6 +2679,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вчера"
+          }
+        }
+      }
+    },
+    "Your comment won’t appear in the public discussion." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Комментарий не появится в публичном обсуждении."
           }
         }
       }
