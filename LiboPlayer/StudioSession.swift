@@ -186,7 +186,7 @@ final class StudioSession {
         return result
     }
 
-    func catalog(using saved: StudioCredential?) async throws -> Catalog {
+    func startSession(using saved: StudioCredential?) async throws -> [String] {
         if let saved { credential = saved } else { credential = try await guest() }
         let user: [String: Any]
         do { user = try await profile() }
@@ -202,10 +202,20 @@ final class StudioSession {
             current.profile = StudioProfile(user: user)
             credential = current
         }
+        paid = StudioPayload.flag(user["paid"])
+        guide = StudioPayload.flag(user["guide"])
+        isAvailable = true
+        return StudioPayload.played(user["played"])
+    }
+
+    func publicPage() async throws -> Data { try await request([]) }
+
+    func catalog(using saved: StudioCredential?) async throws -> Catalog {
+        let played = try await startSession(using: saved)
         let subscriptions = try await readSubscriptions()
-        let page = try await request([])
-        let paidAccess = StudioPayload.flag(user["paid"])
-        let guideAccess = StudioPayload.flag(user["guide"])
+        let page = try await publicPage()
+        let paidAccess = paid
+        let guideAccess = guide
         let (shows, categories, parsedHome) = try await Task.detached(priority: .userInitiated) {
             let shows = try StudioPayload.shows(from: page)
             let categories = try StudioPayload.categories(from: page)
@@ -213,16 +223,13 @@ final class StudioSession {
             return (shows, categories, home)
         }.value
         try Task.checkCancellation()
-        paid = paidAccess
-        guide = guideAccess
         removedShows = StudioPayload.removedShows(from: page)
         home = parsedHome
         self.categories = categories
         categoryMembers.removeAll()
-        isAvailable = true
         Logger(subsystem: "app.liboplayer.ios", category: "StudioSession").notice("Native catalog loaded")
-        return Catalog(account: account, shows: shows, categories: categories, subscriptions: subscriptions,
-                       played: StudioPayload.played(user["played"]))
+        return Catalog(account: credential?.accountID, shows: shows, categories: categories, subscriptions: subscriptions,
+                       played: played)
     }
 
     private func profile() async throws -> [String: Any] {
@@ -240,7 +247,7 @@ final class StudioSession {
         return (Set(StudioPayload.played(user["played"])), StudioMembership(user: user))
     }
 
-    private func readSubscriptions() async throws -> [String: String] {
+    func readSubscriptions() async throws -> [String: String] {
         let rows = try StudioPayload.rows(from: await api(["subscriptions"]))
         var subscriptions: [String: String] = [:]
         for row in rows where StudioPayload.flag(row["active"]) {

@@ -45,6 +45,8 @@ Use Xcode on macOS with the iOS 26.1 SDK or later and a device or simulator runn
 
 Select the **LiboWatch** scheme in the same Xcode project and run it on Apple Watch (watchOS 10 or later). For physical devices, enable Developer Mode on both devices and select the same development team for both targets. If you change the iPhone bundle ID, update the watch bundle ID and the companion ID in the watch target’s build settings to match.
 
+Swipe left on an episode and choose **More → Play Next**. Once you have a manual queue, **Add to Queue** appends an episode. Open **More → Queue** in the watch player to see **Added Manually** and **Coming Up**. Tap an episode to play it or swipe left to remove it. The watch saves its queue locally, independently of the phone. Listening positions still sync through iCloud.
+
 Open **Account** on the watch to see your profile, subscription and iCloud sync status, or to sign out. The watch contacts iCloud and Studio directly over Wi-Fi or cellular. An initial Telegram sign-in or an expired credential can be confirmed on either iPhone or iPad. Guests can browse directly on the watch.
 
 Tap an episode to play and swipe left for **More**. **Save** syncs a bookmark. **Download** keeps audio on the device where you selected it. **Library → Downloaded → On Watch** identifies episodes ready to play without a network. The watch persists its download queue and can retry unfinished requests when the app runs again.
@@ -55,6 +57,8 @@ From the repository root on macOS, run the following commands to check playback 
 
 ```sh
 mkdir -p build
+xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/PlaybackQueue.swift Tests/PlaybackQueueChecks.swift -o build/queue-checks
+./build/queue-checks
 xcrun swiftc LiboPlayer/Episode.swift Tests/PlaybackOrderChecks.swift -o build/playback-checks
 ./build/playback-checks
 xcrun swiftc LiboPlayer/Episode.swift LiboPlayer/StudioPlays.swift Tests/StudioPlaysChecks.swift -o build/studio-plays-checks

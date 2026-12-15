@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 struct EpisodeTitleStyle: ViewModifier {
     @ScaledMetric(relativeTo: .body) var size: CGFloat = 14
@@ -15,7 +16,7 @@ struct WatchEpisodeRows: View {
     let episodes: [Episode]
     let source: QueueSource
     var body: some View {
-        ForEach(episodes) { episode in WatchEpisodeRow(episode: episode, source: source) }
+        ForEach(episodes) { episode in WatchEpisodeRow(episode: episode, source: source, rows: episodes) }
             .modifier(EpisodeListAnimation(ids: episodes.map(\.id)))
     }
 }
@@ -26,6 +27,7 @@ struct WatchEpisodeRow: View {
 
     let episode: Episode
     let source: QueueSource
+    var rows: [Episode] = []
     var fallbackShow: Show?
     @Environment(PodcastLibrary.self) private var library
     @Environment(PodcastPlayer.self) private var player
@@ -40,7 +42,10 @@ struct WatchEpisodeRow: View {
             if episode.locked || library.unavailableIDs.contains(episode.id) { openMenu() }
             else {
                 notifications.remotePlayer = .inactive
-                if player.current?.id != episode.id || !player.playing { player.toggle(episode, from: source) }
+                if player.current?.id != episode.id || !player.playing {
+                    let following = player.candidates(after: episode, from: source, in: rows)
+                    player.toggle(episode, from: source, following: following)
+                }
                 player.expanded = true
             }
         } label: {
@@ -94,13 +99,29 @@ struct WatchEpisodeActions: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemoval = false
 
+    private func enqueue(first: Bool) {
+        player.enqueue(episode, first: first)
+        WKInterfaceDevice.current().play(.click)
+        dismiss()
+    }
+
     var body: some View {
         List {
-            let played = player.isFinished(episode)
-            let playedAction: LocalizedStringKey = played ? "Mark as Unplayed" : "Mark as Played"
-            Button(playedAction, systemImage: played ? "arrow.counterclockwise" : "checkmark.circle") {
-                player.mark(episode, played: !played)
-                dismiss()
+            if player.current?.id != episode.id, library.hasAccess(to: episode),
+               !library.unavailableIDs.contains(episode.id) {
+                if player.queue.manual.first?.id != episode.id {
+                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                        enqueue(first: true)
+                    }
+                }
+                if player.queue.manual.contains(where: { $0.id == episode.id }) {
+                    Button("Remove from Queue", systemImage: "text.badge.xmark") {
+                        player.remove(episode, from: .manual)
+                        dismiss()
+                    }
+                } else if !player.queue.manual.isEmpty {
+                    Button("Add to Queue", systemImage: "text.append") { enqueue(first: false) }
+                }
             }
             let saved = library.isSaved(episode.id)
             let saveAction: LocalizedStringKey = saved ? "Unsave" : "Save"
@@ -123,6 +144,12 @@ struct WatchEpisodeActions: View {
                     .tint(.gray)
                     .disabled(true)
                     .accessibilityValue(Text("Subscription required"))
+            }
+            let played = player.isFinished(episode)
+            let playedAction: LocalizedStringKey = played ? "Mark as Unplayed" : "Mark as Played"
+            Button(playedAction, systemImage: played ? "arrow.counterclockwise" : "checkmark.circle") {
+                player.mark(episode, played: !played)
+                dismiss()
             }
             NavigationLink { WatchEpisodeDetails(episode: episode) } label: { Label("Episode Details", systemImage: "info.circle") }
             if episode.locked { NavigationLink { WatchAccount() } label: { Label("Account", systemImage: "lock.fill") } }

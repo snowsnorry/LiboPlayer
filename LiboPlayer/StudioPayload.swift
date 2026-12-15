@@ -55,6 +55,8 @@ struct StudioHome: Codable {
     var editors: [Episode] = []
     var weekly: [Episode] = []
     var topIDs: [String] = []
+    var showCount: Int?
+    var removedShowIDs: Set<String>?
 }
 
 enum StudioPayload {
@@ -140,7 +142,15 @@ enum StudioPayload {
         })
     }
 
-    static func home(from data: Data, paid: Bool, guide: Bool) -> StudioHome {
+    static func watchHome(from data: Data) throws -> StudioHome {
+        // Reject error pages without replacing a usable offline home.
+        guard let feeds = try embeddedRows("feeds", in: data) else { throw LibraryError.unavailable }
+        var result = home(from: data, paid: false, guide: false, feeds: feeds)
+        result.removedShowIDs = Set(feeds.compactMap { $0["active"] as? Bool == false ? identifier($0["id"]) : nil })
+        return result
+    }
+
+    static func home(from data: Data, paid: Bool, guide: Bool, feeds: [Row]? = nil) -> StudioHome {
         func rows(_ key: String) -> [Row] { (try? embeddedRows(key, in: data)) ?? [] }
         var result = StudioHome()
         result.selections = rows("customBlocks").compactMap { row in
@@ -157,7 +167,9 @@ enum StudioPayload {
         }
         result.editors = episodes(rows("edChoice"), showID: nil, paid: paid, guide: guide)
         result.weekly = episodes(Array(rows("fresh").reversed().prefix(7)), showID: nil, paid: paid, guide: guide)
-        result.topIDs = rows("feeds").filter { flag($0["top"]) }.compactMap { identifier($0["id"]) }
+        let shows = feeds ?? rows("feeds")
+        result.showCount = shows.count
+        result.topIDs = shows.filter { flag($0["top"]) }.compactMap { identifier($0["id"]) }
         return result
     }
 

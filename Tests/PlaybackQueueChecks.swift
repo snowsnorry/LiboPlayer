@@ -33,7 +33,7 @@ struct PlaybackQueueChecks {
         precondition(queue.manual.map(\.id) == [b.id, rows[28].id])
         precondition(queue.upcoming.count == 19)
         var marked = queue
-        let removed = marked.removeFinished { $0.id == a.id || $0.id == b.id }
+        let removed = marked.removeFinished(fromUpcoming: { $0.id == a.id || $0.id == b.id })
         precondition(removed && marked.manual.map(\.id) == queue.manual.map(\.id))
         marked.clear()
         marked = try JSONDecoder().decode(PlaybackQueue.self, from: JSONEncoder().encode(marked))
@@ -61,6 +61,23 @@ struct PlaybackQueueChecks {
         precondition(queue.upcoming.count == 20)
         queue.reorder(queue.manual, in: .upcoming)
         precondition(queue.upcoming.count == 20)
+        // The watch queue survives relaunch independently of the phone's list.
+        let phone = queue
+        var watch = PlaybackQueue()
+        watch.begin(rows[0], followedBy: [a, b, c])
+        watch.enqueue(rows[28], first: true)
+        watch.enqueue(b, first: false)
+        watch.enqueue(rows[29], first: true)
+        watch = try JSONDecoder().decode(PlaybackQueue.self, from: JSONEncoder().encode(watch))
+        precondition(watch.manual.map(\.id) == ["30", "29", b.id])
+        precondition(watch.manual.allSatisfy { $0.track == nil })
+        precondition(watch.upcoming == [a, c])
+        watch.remove(rows[28], from: .manual)
+        watch.consume(rows[29], from: .manual)
+        watch.consume(b, from: .manual)
+        precondition(watch.manual.isEmpty && watch.upcoming == [a, c])
+        watch.consume(a, from: .upcoming)
+        precondition(watch.upcoming == [c] && phone.manual.map(\.id) == ["6"])
         checkInvestigation()
         print("Playback queue checks passed.")
     }

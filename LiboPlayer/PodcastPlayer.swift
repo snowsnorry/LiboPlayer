@@ -5,16 +5,14 @@ import Observation
 import UIKit
 
 enum QueueSource: Codable, Hashable {
-    case latestEpisodes, saved, downloaded, show(String)
+    case latestEpisodes, saved, downloaded, show(String), home
     #if os(iOS)
-    case search, home, history, investigation(String)
+    case search, history, investigation(String)
 
     static func homeSection(_ section: HomeSection?) -> QueueSource {
         if case .investigation(let id) = section { return .investigation(id) }
         return .home
     }
-    #else
-    case homeList([Episode])
     #endif
 }
 
@@ -29,6 +27,7 @@ enum SleepTimer: Equatable {
         return ContinuousClock.now >= deadline
     }
 }
+#endif
 
 private struct PlaybackSession: Codable {
     let episode: Episode?
@@ -39,7 +38,6 @@ private struct PlaybackSession: Codable {
     let position, duration: Double
     let speed: Float
 }
-#endif
 
 @MainActor @Observable
 final class PodcastPlayer {
@@ -79,12 +77,12 @@ final class PodcastPlayer {
     private(set) var duration: Double = 0
     var isAtEnd: Bool { duration > 0 && position >= duration }
     private(set) var speed: Float = 1
-    #if os(iOS)
     private(set) var queue = PlaybackQueue()
-    private(set) var sleepTimer = SleepTimer.off
-    @ObservationIgnored private var sleepTask: Task<Void, Never>?
     private var needsLegacyContinuation = false
     var hasPlayer: Bool { current != nil || !queue.manual.isEmpty }
+    #if os(iOS)
+    private(set) var sleepTimer = SleepTimer.off
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
     #endif
     var expanded = false
     var message: String?
@@ -231,8 +229,8 @@ final class PodcastPlayer {
         listeningSync = nil
         #if os(iOS)
         setSleepTimer(.off)
-        queue = PlaybackQueue()
         #endif
+        queue = PlaybackQueue()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         setAudioSession(active: false)
     }
@@ -252,6 +250,9 @@ final class PodcastPlayer {
         }
         if history.appliedCloudRevision == nil { history.appliedCloudRevision = [:] }
         history.appliedCloudRevision?[episode.id] = revision.id
+        #if os(watchOS)
+        if action == .finished { pruneFinishedUpcoming() }
+        #endif
         if !publishingProgress, current?.id == episode.id {
             nextResumePosition = offset
             if !playing, !loading {
@@ -274,7 +275,6 @@ final class PodcastPlayer {
     private var sessionKey: String { "playbackSession.v1." + owner }
 
     private func restoreSession() {
-        #if os(iOS)
         let session = UserDefaults.standard.data(forKey: sessionKey).flatMap {
             try? JSONDecoder().decode(PlaybackSession.self, from: $0)
         }
@@ -288,18 +288,15 @@ final class PodcastPlayer {
         lastSave = position
         speed = session?.speed ?? 1
         pruneFinishedUpcoming()
-        #endif
     }
 
     private func saveSession() {
-        #if os(iOS)
         let session = PlaybackSession(episode: current?.offlineMetadata, queue: queue,
                                       needsContinuation: needsLegacyContinuation, show: currentShow,
                                       source: source, position: nextResumePosition ?? position, duration: duration, speed: speed)
         if let data = try? JSONEncoder().encode(session) {
             UserDefaults.standard.set(data, forKey: sessionKey)
         }
-        #endif
     }
 
     private var historyKey: String { "listening.v1." + owner }
@@ -323,9 +320,7 @@ final class PodcastPlayer {
         publishProgress(played ? .finished : .reset, episode)
         if played {
             history.finish(episode.id)
-            #if os(iOS)
             pruneFinishedUpcoming()
-            #endif
         } else {
             history.markUnplayed(episode.id)
         }
@@ -381,10 +376,8 @@ final class PodcastPlayer {
             defer { if !Task.isCancelled { listeningSync = nil } }
             do {
                 let source = try await library.refreshPlayed(for: account)
-                #if os(iOS)
                 guard !Task.isCancelled, owner == libraryOwner, source === library.session else { return }
                 pruneFinishedUpcoming()
-                #endif
                 var failed = [String: CloudEntry.StudioMark]()
                 while !Task.isCancelled, library.account == account {
                     let pending = library.pendingStudioMarks.filter { failed[$0.key] != $0.value }
@@ -469,21 +462,29 @@ final class PodcastPlayer {
         clearItem()
         setAudioSession(active: false)
     }
+    #endif
 
     private func pruneFinishedUpcoming() {
         if queue.removeFinished(fromUpcoming: isFinished) { saveSession() }
     }
 
     func candidates(after episode: Episode, from source: QueueSource, in rows: [Episode]) -> [Episode] {
+        #if os(iOS)
         if source == .history { return [] }
         if case .investigation = source {
             return queue.candidates(after: episode, in: rows, towardStart: false, limit: rows.count, finished: isFinished)
         }
+        #else
+        if source == .home {
+            return queue.candidates(after: episode, in: rows, towardStart: false, limit: rows.count, finished: isFinished)
+        }
+        #endif
         let towardStart: Bool
         if case .show = source { towardStart = true } else { towardStart = false }
         return queue.candidates(after: episode, in: rows, towardStart: towardStart, finished: isFinished)
     }
 
+    #if os(iOS)
     func catalogContinuation(after episode: Episode, from source: QueueSource,
                              context: EpisodeListContext? = nil) -> [Episode] {
         switch context {
@@ -526,10 +527,12 @@ final class PodcastPlayer {
         guard !Task.isCancelled, self.current?.id == current.id else { return }
         migrateContinuationIfAvailable()
     }
+    #endif
 
     func enqueue(_ episode: Episode, first: Bool) {
         guard episode.id != current?.id else { return }
-        queue.enqueue(episode, first: first)
+        guard !library.unavailableIDs.contains(episode.id) else { return }
+        queue.enqueue(library.currentEpisode(episode), first: first)
         saveSession()
     }
 
@@ -555,12 +558,14 @@ final class PodcastPlayer {
 
     func play(_ episode: Episode, in section: PlaybackQueueSection) {
         guard library.hasAccess(to: episode) else { message = LibraryError.locked.errorDescription; return }
+        guard !library.unavailableIDs.contains(episode.id) else { message = LibraryError.removedResource.errorDescription; return }
+        #if os(iOS)
         migrateContinuationIfAvailable()
+        #endif
         needsLegacyContinuation = false
         queue.consume(episode, from: section)
-        start(episode, from: source)
+        start(library.currentEpisode(episode), from: source)
     }
-    #endif
 
     func toggle(_ episode: Episode, from source: QueueSource, following: [Episode]? = nil) {
         guard !library.unavailableIDs.contains(episode.id) else { message = LibraryError.removedResource.errorDescription; return }
@@ -595,12 +600,11 @@ final class PodcastPlayer {
         needsLegacyContinuation = false
         queue.begin(episode, followedBy: following ?? catalogContinuation(after: episode, from: source))
         #else
-        if current?.id == episode.id {
-            self.source = source
-            saveSession()
+        if current?.id == episode.id && !isAtEnd {
             toggle()
             return
         }
+        queue.begin(episode, followedBy: following ?? [])
         #endif
         start(episode, from: source)
     }
@@ -728,8 +732,9 @@ final class PodcastPlayer {
             return
         }
         migrateContinuationIfAvailable()
+        #endif
         while let next = queue.manual.first {
-            if !library.hasAccess(to: next) {
+            if !library.hasAccess(to: next) || library.unavailableIDs.contains(next.id) {
                 queue.consume(next, from: .manual)
                 continue
             }
@@ -737,7 +742,7 @@ final class PodcastPlayer {
             return
         }
         while let next = queue.upcoming.first {
-            if library.hasAccess(to: next) && !isFinished(next) {
+            if library.hasAccess(to: next) && !library.unavailableIDs.contains(next.id) && !isFinished(next) {
                 play(next, in: .upcoming)
                 return
             }
@@ -745,39 +750,6 @@ final class PodcastPlayer {
         }
         saveSession()
         setAudioSession(active: false)
-        #else
-        // A newly followed show's archive may still be arriving when playback ends.
-        loadTask = Task {
-            do {
-                let ordered: [Episode]
-                switch source {
-                case .homeList(let items): ordered = items
-                case .saved: ordered = library.savedEpisodes
-                case .downloaded: ordered = library.collection.downloaded
-                case .latestEpisodes:
-                    if !library.archiveReady { try await library.loadArchive() }
-                    ordered = library.feed
-                case .show(let id):
-                    if let show = library.shows.first(where: { $0.id == id }) { try await library.load(show) }
-                    ordered = library.episodes[id] ?? []
-                }
-                try Task.checkCancellation()
-                let next: Episode?
-                if case .homeList = source, let index = ordered.firstIndex(where: { $0.id == current.id }) {
-                    next = ordered.dropFirst(index + 1).first { !$0.locked && !isFinished($0) }
-                } else {
-                    next = Episode.next(after: current, in: ordered, finished: isFinished)
-                }
-                if let next {
-                    start(next, from: source)
-                } else {
-                    setAudioSession(active: false)
-                }
-            } catch {
-                if !Task.isCancelled { message = AppLocalization.string("Couldn’t load the next episode.") }
-            }
-        }
-        #endif
     }
 
     private func clearItem() {
@@ -813,11 +785,8 @@ final class PodcastPlayer {
         checkSleepTimer()
         #endif
         guard engine.currentItem != nil else {
-            #if os(watchOS)
-            start(current, from: source)
-            #else
+            guard library.hasAccess(to: current) else { message = LibraryError.locked.errorDescription; return }
             start(current, from: source, at: isAtEnd ? 0 : position)
-            #endif
             return
         }
         loading = true
@@ -915,9 +884,6 @@ final class PodcastPlayer {
 
     func seek(_ seconds: Double) {
         guard !loading, let current, seconds.isFinite else { return }
-        #if os(watchOS)
-        guard engine.currentItem != nil else { return }
-        #endif
         samplePlay()
         position = min(max(0, seconds), max(duration, 0))
         savePosition(for: current, publish: true, manualSeek: true)

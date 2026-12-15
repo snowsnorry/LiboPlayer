@@ -5,39 +5,60 @@ struct WatchPlayer: View {
     @Environment(PodcastPlayer.self) private var player
     @Environment(PodcastLibrary.self) private var library
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showingOptions = false
+    private enum Destination: Hashable { case options, queue }
+    @State private var path: [Destination] = []
 
     private var volumeFocused: Bool {
-        scenePhase == .active && !showingOptions && player.current != nil
+        scenePhase == .active && path.isEmpty && player.current != nil
             && player.message == nil && library.message == nil
     }
 
     var body: some View {
-        NavigationStack {
-            if let episode = player.current {
-                let art = WatchArtwork.address(episode.artwork, library.show(for: episode)?.artwork)
-                WatchPlaybackFace(episode: episode, art: art)
-                    .background { backdrop(art).ignoresSafeArea() }
-                    .background {
-                        // Keep the system control in the focus hierarchy, behind the opaque artwork backdrop.
-                        LocalVolumeControl(focused: volumeFocused)
-                            .frame(width: 32, height: 32)
-                            .accessibilityLabel("Volume")
-                    }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close", systemImage: "xmark") { player.expanded = false }
+        NavigationStack(path: $path) {
+            Group {
+                if let episode = player.current {
+                    face(episode)
+                } else {
+                    WatchQueue { path.removeAll() }
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close", systemImage: "xmark") { player.expanded = false }
+                            }
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("More", systemImage: "ellipsis") { showingOptions = true }
-                        }
+                }
+            }
+            .navigationDestination(for: Destination.self) { destination in
+                switch destination {
+                case .options:
+                    if let episode = player.current {
+                        WatchPlaybackOptions(episode: episode) { path.append(.queue) }
                     }
-                    .navigationDestination(isPresented: $showingOptions) {
-                        WatchPlaybackOptions(episode: episode)
-                    }
+                case .queue:
+                    WatchQueue { path.removeAll() }
+                }
             }
         }
         .modifier(WatchVolumeOverlay(active: volumeFocused))
+    }
+
+    private func face(_ episode: Episode) -> some View {
+        let art = WatchArtwork.address(episode.artwork, library.show(for: episode)?.artwork)
+        return WatchPlaybackFace(episode: episode, art: art)
+            .background { backdrop(art).ignoresSafeArea() }
+            .background {
+                // Keep the system control in the focus hierarchy, behind the opaque artwork backdrop.
+                LocalVolumeControl(focused: volumeFocused)
+                    .frame(width: 32, height: 32)
+                    .accessibilityLabel("Volume")
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { player.expanded = false }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("More", systemImage: "ellipsis") { path.append(.options) }
+                }
+            }
     }
 
     private func backdrop(_ art: String?) -> some View {
@@ -143,11 +164,24 @@ private struct TransportCircle: ViewModifier {
 
 private struct WatchPlaybackOptions: View {
     let episode: Episode
+    let openQueue: () -> Void
     @Environment(PodcastPlayer.self) private var player
     @State private var outputs = false
 
     var body: some View {
         List {
+            Button(action: openQueue) {
+                HStack {
+                    Label("Queue", systemImage: "list.bullet")
+                    if !player.queue.manual.isEmpty {
+                        Spacer()
+                        Text(player.queue.manual.count, format: .number)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(.white.opacity(0.13), in: Capsule())
+                    }
+                }
+            }
             Picker("Speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
                 ForEach([0.75, 1, 1.25, 1.5, 1.75, 2] as [Float], id: \.self) { value in
                     Text("\(value.formatted(.number.locale(AppLocalization.locale)))×").tag(value)
@@ -185,5 +219,64 @@ private struct WatchPositionEditor: View {
         .padding(.horizontal)
         .navigationTitle("Position")
         .onAppear { position = player.position }
+    }
+}
+
+private struct WatchQueue: View {
+    @Environment(PodcastPlayer.self) private var player
+    @Environment(PodcastLibrary.self) private var library
+    let didSelect: () -> Void
+
+    var body: some View {
+        let manual = player.queue.manual
+        let upcoming = player.queue.upcoming
+        List {
+            if !manual.isEmpty {
+                Section("Added Manually") { rows(manual, in: .manual) }
+            }
+            if !upcoming.isEmpty {
+                Section("Coming Up") { rows(upcoming, in: .upcoming) }
+            }
+        }
+        .navigationTitle("Queue")
+        .overlay {
+            if manual.isEmpty && upcoming.isEmpty {
+                Text("Your Queue is Empty").foregroundStyle(.secondary)
+            }
+        }
+        .modifier(EpisodeListAnimation(ids: [manual.map(\.id), upcoming.map(\.id)]))
+    }
+
+    private func rows(_ episodes: [Episode], in section: PlaybackQueueSection) -> some View {
+        ForEach(episodes) { episode in
+            Button {
+                player.play(episode, in: section)
+                if player.current?.id == episode.id { didSelect() }
+            } label: {
+                HStack(alignment: .top, spacing: WatchEpisodeRow.artworkSpacing) {
+                    WatchArt(address: WatchArtwork.address(episode.artwork, library.show(for: episode)?.artwork),
+                             size: WatchEpisodeRow.artworkSize)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(episode.name).episodeTitle().lineLimit(2)
+                        if library.unavailableIDs.contains(episode.id) {
+                            Text("Unavailable")
+                        } else if !library.hasAccess(to: episode) {
+                            Label("Subscription required", systemImage: "lock.fill")
+                        } else if episode.duration > 0 {
+                            let remaining = max(0, episode.duration - player.playbackPosition(for: episode))
+                            Text(Duration.seconds(remaining), format: .units(allowed: [.hours, .minutes], width: .narrow))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.caption2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .swipeActions {
+                Button("Remove from Queue", systemImage: "text.badge.xmark", role: .destructive) {
+                    player.remove(episode, from: section)
+                }
+            }
+        }
     }
 }

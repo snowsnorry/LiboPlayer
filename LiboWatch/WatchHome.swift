@@ -3,7 +3,7 @@ import WatchKit
 
 enum WatchRoute: Hashable {
     case home, homeSection(HomeSection)
-    case allShows, library, search, following, show(Show)
+    case allShows, library, following, show(Show)
     case saved, downloaded, latest, account
     case actions(Episode)
 }
@@ -32,10 +32,9 @@ struct WatchHome: View {
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.path) {
             List {
-                link("Account", "person.crop.circle", .account)
                 link("Home", "house", .home)
                 link("Library", "rectangle.stack", .library)
-                link("Search", "magnifyingglass", .search)
+                link("Account", "person.crop.circle", .account)
             }
             .navigationTitle("Libo Player")
             .modifier(PlayerShortcut())
@@ -84,8 +83,6 @@ struct WatchHome: View {
                 .task(id: library.ready) { await library.checkSavedAvailability() }
         case .downloaded:
             WatchDownloaded()
-        case .search:
-            WatchSearch()
         case .account:
             WatchAccount()
         case .actions(let episode):
@@ -113,7 +110,7 @@ private struct PlayerShortcut: ViewModifier {
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if notifications.remotePlayer != .inactive || player.current != nil {
+                if notifications.remotePlayer != .inactive || player.hasPlayer {
                     Button {
                         if notifications.remotePlayer != .inactive {
                             notifications.remotePlayer = .presented

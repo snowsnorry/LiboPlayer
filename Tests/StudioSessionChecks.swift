@@ -1,6 +1,7 @@
 import Foundation
 
 private final class FixtureAPI: URLProtocol {
+    static var requests: [String] = []
     private static var followed = true
     private static var played = true
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -23,6 +24,7 @@ private final class FixtureAPI: URLProtocol {
 
     override func startLoading() {
         let url = request.url!
+        Self.requests.append(url.path)
         let bearer = request.value(forHTTPHeaderField: "Authorization")
         precondition(url.host == "play.libolibo.me" || url.host == "feeds.example.org")
         var status = 200
@@ -161,6 +163,16 @@ struct StudioSessionChecks {
         let transport = URLSession(configuration: config)
         let session = StudioSession(transport: transport, feedTransport: transport)
         let member = StudioCredential(token: "member-fixture", signedIn: true)
+        let watch = StudioSession(transport: transport)
+        let played = try await watch.startSession(using: member)
+        precondition(played == ["a"] && watch.isAvailable && FixtureAPI.requests == ["/api/profile"])
+        let page = try await watch.publicPage()
+        let sections = try StudioPayload.watchHome(from: page)
+        precondition(FixtureAPI.requests.count == 2 && sections.showCount == 2 && sections.topIDs == ["show"])
+        precondition(sections.selections.first?.episodeIDs == ["b", "a"])
+        precondition(sections.editors.first.map { !watch.withCurrentAccess($0).locked } == true)
+        do { _ = try StudioPayload.watchHome(from: Data("<html>Unavailable</html>".utf8)); preconditionFailure() }
+        catch LibraryError.unavailable {}
         let confirmed = try await session.validateMember(member)
         precondition(confirmed.accountID == "123")
         var wrong = member

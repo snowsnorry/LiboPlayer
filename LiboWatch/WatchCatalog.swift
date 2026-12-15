@@ -22,6 +22,10 @@ struct WatchCatalog: View {
 
     var body: some View {
         List {
+            let hasShows = (route == .allShows && !library.shows.isEmpty) ||
+                (route == .following && !library.followedShows.isEmpty)
+            let hasRows = hasShows || (route == .latest && !library.feed.isEmpty) || hasArchive
+            if loading && hasRows { WatchUpdateStatus(catalog: true) }
             if showingCache {
                 Button("Offline · Try Again", systemImage: "wifi.slash") { attempt += 1 }.font(.caption)
             }
@@ -41,8 +45,7 @@ struct WatchCatalog: View {
             case .latest, .show: playedFilter
             default: EmptyView()
             }
-            let hasLatest = route == .latest && !library.feed.isEmpty
-            if hasLatest { rows }
+            if hasRows { rows }
             if let error {
                 Text(error)
                 Button("Try Again") { attempt += 1 }
@@ -50,9 +53,9 @@ struct WatchCatalog: View {
                 if error == LibraryError.expired.localizedDescription {
                     NavigationLink("Account", value: WatchRoute.account)
                 }
-            } else if loading {
+            } else if loading && !hasRows {
                 ProgressView().frame(maxWidth: .infinity)
-            } else if !hasLatest {
+            } else if !hasRows {
                 rows
             }
         }
@@ -60,8 +63,10 @@ struct WatchCatalog: View {
         .task(id: LoadID(route: route, session: ObjectIdentifier(library.session), attempt: attempt)) {
             loading = true; error = nil; showingCache = false
             if route == .latest { _ = library.restoreWatchArchives(library.followedShows) }
+            if case .show(let show) = route { _ = library.restoreWatchArchives([show]) }
             do {
-                _ = try await library.sessionForRequest()
+                if route == .allShows || route == .following || route == .latest { try await library.loadWatchShows() }
+                if route != .allShows { try await library.loadWatchSubscriptions() }
                 switch route {
                 case .latest: try await library.loadArchive()
                 case .show(let show): try await library.load(show)
@@ -71,17 +76,22 @@ struct WatchCatalog: View {
                 loading = false
             } catch {
                 guard !Task.isCancelled else { return }
-                if error is URLError, library.restoreWatchCatalog() {
+                if error is URLError || error as? LibraryError == .unavailable {
                     switch route {
                     case .show(let show): showingCache = library.restoreWatchArchives([show])
                     case .latest: showingCache = library.restoreWatchArchives(library.followedShows)
-                    default: showingCache = true
+                    default: showingCache = !library.shows.isEmpty
                     }
                 }
                 if !showingCache { self.error = LibraryError.message(for: error) }
                 loading = false
             }
         }
+    }
+
+    private var hasArchive: Bool {
+        guard case .show(let show) = route else { return false }
+        return library.episodes[show.id] != nil
     }
 
     @ViewBuilder private var rows: some View {
@@ -136,46 +146,4 @@ struct WatchCatalog: View {
     }
 
     private struct LoadID: Hashable { let route: WatchRoute; let session: ObjectIdentifier; let attempt: Int }
-}
-
-struct WatchSearch: View {
-    @Environment(PodcastLibrary.self) private var library
-    @State private var query = ""
-    @State private var results = [Episode]()
-    @State private var error: String?
-    @State private var searching = false
-    @State private var retry = 0
-
-    var body: some View {
-        List {
-            TextField("Search episodes", text: $query)
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 { Text("Enter at least 3 characters.") }
-            else if searching { ProgressView("Searching…") }
-            else if let error {
-                Text(error)
-                Button("Try Again") { retry += 1 }
-            } else if results.isEmpty { Text("No Results") }
-            else {
-                ForEach(results) { episode in WatchEpisodeRow(episode: episode, source: .show(episode.showID)) }
-            }
-        }
-        .navigationTitle("Search")
-        .task(id: SearchID(term: query, attempt: retry, session: ObjectIdentifier(library.session))) {
-            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            results = []; error = nil; searching = term.count >= 3
-            guard searching else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-                let result = try await library.sessionForRequest().searchEpisodes(term)
-                try Task.checkCancellation()
-                results = result
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.error = LibraryError.message(for: error)
-            }
-            searching = false
-        }
-    }
-
-    private struct SearchID: Hashable { let term: String; let attempt: Int; let session: ObjectIdentifier }
 }

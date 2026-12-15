@@ -15,23 +15,34 @@ final class PodcastLibrary {
     private(set) var premieres = PremiereBatch(selections: [], cached: PremiereCache())
     #endif
 
-    func loadHomeItems(history: ListeningHistory) async {
-        let source = session
-        guard source.isAvailable else { return }
-        let home = source.home
+    private func prepareHomeItems(history: ListeningHistory, ids: Set<String>) {
         var known = homeItems
-        for row in savedEpisodes + collection.downloaded where known[row.id] == nil {
-            known[row.id] = source.withCurrentAccess(row)
+        for row in savedEpisodes + collection.downloaded where ids.contains(row.id) && known[row.id] == nil {
+            known[row.id] = currentEpisode(row)
         }
         for row in home.weekly + home.editors {
-            known[row.id] = source.withCurrentAccess(row)
+            known[row.id] = currentEpisode(row)
         }
-        let selectionIDs = Set(home.selections.flatMap(\.episodeIDs))
-        let ids = selectionIDs.union(history.positions.keys)
         for id in ids where known[id] == nil {
-            if let cached = history.resumeEpisodes?[id] { known[id] = source.withCurrentAccess(cached) }
+            if let cached = history.resumeEpisodes?[id] { known[id] = currentEpisode(cached) }
         }
         homeItems = known
+    }
+
+    #if os(watchOS)
+    func prepareSelection(_ selection: StudioHome.Selection, history: ListeningHistory) -> Bool {
+        prepareHomeItems(history: history, ids: Set(selection.episodeIDs))
+        return selection.episodeIDs.allSatisfy { homeItems[$0] != nil }
+    }
+    #endif
+
+    func loadHomeItems(history: ListeningHistory, selection: StudioHome.Selection? = nil) async {
+        let source = session
+        guard source.isAvailable else { return }
+        let selectionIDs = Set(selection?.episodeIDs ?? home.selections.flatMap(\.episodeIDs))
+        let ids = selection == nil ? selectionIDs.union(history.positions.keys) : selectionIDs
+        prepareHomeItems(history: history, ids: ids)
+        let known = homeItems
         missingHomeItems = []
         #if os(iOS)
         premieres.update(items: known)
@@ -60,7 +71,8 @@ final class PodcastLibrary {
         }
         #if os(watchOS)
         if source === session, !Task.isCancelled {
-            watchCache.store(homeItems.filter { ids.contains($0.key) }.mapValues(\.offlineMetadata), key: "homeItems")
+            let retained = Set(home.selections.flatMap(\.episodeIDs)).union(history.positions.keys)
+            watchCache.store(homeItems.filter { retained.contains($0.key) }.mapValues(\.offlineMetadata), key: "homeItems")
         }
         #endif
     }
@@ -136,8 +148,8 @@ final class PodcastLibrary {
     private(set) var unavailableIDs = Set<String>()
     private(set) var entries: [String: CloudEntry] = [:]
     private(set) var identityGeneration = UUID()
-    private var catalogLoad: Task<StudioSession, Error>?
-    var busy: Bool { catalogLoad != nil }
+    private var sessionLoad: Task<StudioSession, Error>?
+    var busy: Bool { sessionLoad != nil }
     private(set) var ready = false
     private(set) var changing = Set<String>()
     var message: String?
@@ -175,9 +187,10 @@ final class PodcastLibrary {
 
     var home: StudioHome {
         #if os(watchOS)
-        if !session.isAvailable { return cachedHome ?? StudioHome() }
-        #endif
+        return cachedHome ?? StudioHome()
+        #else
         return session.home
+        #endif
     }
 
     var topShows: [Show] {
@@ -222,18 +235,99 @@ final class PodcastLibrary {
     }
     #if os(watchOS)
     private var cachedHome: StudioHome?
+    private var pageLoad: Task<Void, Error>?
+    private var watchPage: Data?
+    private(set) var showsLoaded = false
+    private var subscriptionsLoaded = false
+    var hasWatchHome: Bool { cachedHome != nil }
+    var updatingWatchHome: Bool { pageLoad != nil }
+
+    private func updateWatchAccess() {
+        guard session.isAvailable else { return }
+        if var home = cachedHome {
+            home.editors = home.editors.map(session.withCurrentAccess)
+            home.weekly = home.weekly.map(session.withCurrentAccess)
+            cachedHome = home
+        }
+        homeItems = homeItems.mapValues(session.withCurrentAccess)
+    }
+
+    // The public page contains both the home sections and the full show index.
+    // Share the download, but defer building the index until a screen needs it.
+    func loadWatchHome() async throws {
+        guard !showsLoaded, watchPage == nil else { return }
+        if let pageLoad { return try await pageLoad.value }
+        let generation = identityGeneration
+        let load = Task {
+            defer { if generation == identityGeneration { pageLoad = nil } }
+            let page = try await session.publicPage()
+            let parsed = try await Task.detached {
+                try StudioPayload.watchHome(from: page)
+            }.value
+            try Task.checkCancellation()
+            guard generation == identityGeneration else { throw CancellationError() }
+            watchPage = page
+            cachedHome = parsed
+            updateWatchAccess()
+            var offline = home
+            offline.editors = offline.editors.map(\.offlineMetadata)
+            offline.weekly = offline.weekly.map(\.offlineMetadata)
+            watchCache.store(offline, key: "home")
+        }
+        pageLoad = load
+        try await load.value
+    }
+
+    func loadWatchShows() async throws {
+        guard !showsLoaded else { return }
+        let generation = identityGeneration
+        try await loadWatchHome()
+        try Task.checkCancellation()
+        guard generation == identityGeneration else { throw CancellationError() }
+        guard let page = watchPage else { return }
+        let rows = try await Task.detached { try StudioPayload.shows(from: page) }.value
+        try Task.checkCancellation()
+        guard generation == identityGeneration else { throw CancellationError() }
+        shows = rows
+        followedShowCount = followedShows.count
+        showsLoaded = true
+        watchPage = nil
+        cacheWatchShows()
+    }
+
+    func loadWatchSubscriptions() async throws {
+        guard account != nil, !subscriptionsLoaded else { return }
+        let source = try await sessionForRequest()
+        let rows = try await source.readSubscriptions()
+        try Task.checkCancellation()
+        guard source === session else { throw CancellationError() }
+        subscriptions = rows
+        subscriptionsLoaded = true
+        rebuildFeed()
+        cacheWatchShows()
+    }
+
+    private func cacheWatchShows() {
+        guard showsLoaded else { return }
+        let catalog = Catalog(account: account, shows: shows, categories: [],
+                              subscriptions: subscriptions, played: Array(serverPlayed ?? []))
+        watchCache.store(catalog, key: "catalog")
+    }
+
     private var cachedArchives = Set<String>()
     private var watchCache: WatchCatalogCache { WatchCatalogCache(account: storageOwner) }
 
     // Never treat cached metadata as a validated studio session or a credential.
     @discardableResult
     func restoreWatchCatalog() -> Bool {
-        guard let cached = watchCache.read(Catalog.self, key: "catalog"), cached.account == account else { return false }
-        if !ready {
+        if cachedHome == nil {
             cachedHome = watchCache.read(StudioHome.self, key: "home")
             homeItems = watchCache.read([String: Episode].self, key: "homeItems") ?? [:]
+        }
+        guard let cached = watchCache.read(Catalog.self, key: "catalog"), cached.account == account else { return false }
+        if !showsLoaded {
             shows = cached.shows
-            subscriptions = account == nil ? guestFollows : cached.subscriptions
+            if !subscriptionsLoaded { subscriptions = account == nil ? guestFollows : cached.subscriptions }
             if serverPlayed == nil { serverPlayed = Set(cached.played) }
         }
         return true
@@ -277,7 +371,11 @@ final class PodcastLibrary {
     func checkSavedAvailability() async {
         let source = session
         guard source.isAvailable else { return }
+        #if os(watchOS)
+        let removedShows = home.removedShowIDs ?? []
+        #else
         let removedShows = source.removedShows
+        #endif
         setAvailability(Set(savedEpisodes.filter { removedShows.contains($0.showID) }.map(\.id)), removed: true)
         for episode in savedEpisodes where !removedShows.contains(episode.showID) {
             do {
@@ -464,9 +562,12 @@ final class PodcastLibrary {
     func refresh(quietIfCached: Bool = false) async {
         guard !busy, changing.isEmpty, updatingPlayed.isEmpty else { return }
         let generation = identityGeneration
-        do { _ = try await reloadCatalog() }
+        do { _ = try await reloadSession() }
         catch {
             guard generation == identityGeneration else { return }
+            #if os(watchOS)
+            if quietIfCached { return }
+            #endif
             let hasOfflineContent = !savedEpisodes.isEmpty || !collection.downloaded.isEmpty
             if !Task.isCancelled && !(quietIfCached && (ready || hasOfflineContent)) { message = LibraryError.message(for: error) }
         }
@@ -475,7 +576,7 @@ final class PodcastLibrary {
     func sessionForRequest() async throws -> StudioSession {
         try Task.checkCancellation()
         if session.isAvailable { return session }
-        return try await reloadCatalog()
+        return try await reloadSession()
     }
 
     func reportExpiredSession(_ source: StudioSession) {
@@ -619,7 +720,7 @@ final class PodcastLibrary {
                 try endSession(publish: false, retireSession: false)
                 return
             } catch { closeLocalSession() }
-        } else if catalogLoad != nil { closeLocalSession() }
+        } else if sessionLoad != nil { closeLocalSession() }
         retryLocalCleanup()
     }
 
@@ -659,8 +760,8 @@ final class PodcastLibrary {
         needsReauthentication = false
         for task in downloads.values { task.cancel() }
         downloads.removeAll()
-        catalogLoad?.cancel()
-        catalogLoad = nil
+        sessionLoad?.cancel()
+        sessionLoad = nil
         pending.values.forEach { $0.cancel() }
         pending.removeAll()
         session = StudioSession()
@@ -689,6 +790,11 @@ final class PodcastLibrary {
         // On iPhone the shows come from the public home page.
         // Keep them visible while a guest session is being established.
         #if os(watchOS)
+        pageLoad?.cancel()
+        pageLoad = nil
+        watchPage = nil
+        showsLoaded = false
+        subscriptionsLoaded = false
         cachedHome = nil
         shows = []
         ready = false
@@ -698,18 +804,27 @@ final class PodcastLibrary {
         ownerChanged?()
     }
 
-    private func reloadCatalog() async throws -> StudioSession {
-        if let catalogLoad { return try await catalogLoad.value }
+    private func reloadSession() async throws -> StudioSession {
+        if let sessionLoad { return try await sessionLoad.value }
         let generation = identityGeneration
         let load = Task {
-            defer { if generation == identityGeneration { catalogLoad = nil } }
+            defer { if generation == identityGeneration { sessionLoad = nil } }
             let candidate = StudioSession()
             try finishCleanup()
             let saved = try StudioCredential.saved()
             let active = saved.flatMap { $0.signedIn && $0.sessionID == nil ? nil : $0 }
+            let played: [String]
+            #if os(iOS)
             let catalog: Catalog
-            do { catalog = try await candidate.catalog(using: active) }
-            catch LibraryError.expired {
+            #endif
+            do {
+                #if os(watchOS)
+                played = try await candidate.startSession(using: active)
+                #else
+                catalog = try await candidate.catalog(using: active)
+                played = catalog.played
+                #endif
+            } catch LibraryError.expired {
                 if active?.signedIn == true, generation == identityGeneration { needsReauthentication = true }
                 throw LibraryError.expired
             }
@@ -724,9 +839,10 @@ final class PodcastLibrary {
             pending.removeAll()
             needsReauthentication = false
             session = candidate
-            homeItems = [:]
             missingHomeItems = []
+            #if os(iOS)
             episodes.removeAll()
+            #endif
             let changedOwner = storageOwner != (candidate.credential?.storageOwner ?? guestLocation.storage)
             if changedOwner {
                 collection = candidate.credential?.accountID == nil ? guestCollection : EpisodeCollection(account: candidate.credential?.storageOwner)
@@ -737,27 +853,30 @@ final class PodcastLibrary {
             do { try collection.updateAccess(candidate.withCurrentAccess) }
             catch { message = error.localizedDescription }
             #if os(watchOS)
-            cachedArchives.removeAll()
-            var offlineHome = candidate.home
-            offlineHome.editors = offlineHome.editors.map(\.offlineMetadata)
-            offlineHome.weekly = offlineHome.weekly.map(\.offlineMetadata)
-            watchCache.store(offlineHome, key: "home")
-            watchCache.store(catalog, key: "catalog")
+            if changedOwner {
+                episodes.removeAll()
+                cachedArchives.removeAll()
+                homeItems.removeAll()
+            } else {
+                episodes = episodes.mapValues { $0.map(candidate.withCurrentAccess) }
+            }
+            subscriptionsLoaded = false
+            updateWatchAccess()
             #elseif os(iOS)
             premieres.cancel()
             homeItems = cached.items(for: candidate.home, currentAccess: candidate.withCurrentAccess)
             premieres = PremiereBatch(selections: selections, cached: cached)
             premieres.start(items: homeItems)
-            #endif
             shows = catalog.shows
-            ready = true
             subscriptions = account == nil ? guestFollows : catalog.subscriptions
-            storePlayed(Set(catalog.played))
+            #endif
+            ready = true
+            storePlayed(Set(played))
             rebuildFeed()
             if !legacyProgress.isEmpty { Task { try? await restoreLegacyProgress(using: candidate) } }
             return candidate
         }
-        catalogLoad = load
+        sessionLoad = load
         return try await load.value
     }
 
@@ -852,8 +971,14 @@ final class PodcastLibrary {
     }
 
     func refreshPlayed(for owner: String) async throws -> StudioSession {
+        #if os(watchOS)
+        let starting = !session.isAvailable
+        #endif
         let source = try await sessionForRequest()
         guard source.credential?.accountID == owner, account == owner else { throw CancellationError() }
+        #if os(watchOS)
+        if starting { return source } // The initial profile already included played IDs.
+        #endif
         let state: (played: Set<String>, membership: StudioMembership?)
         do { state = try await source.memberState() }
         catch LibraryError.expired {
@@ -865,7 +990,7 @@ final class PodcastLibrary {
         storePlayed(state.played)
         if state.membership != profile?.membership {
             // A change in Tribute can also change which episodes the catalog unlocks.
-            return try await reloadCatalog()
+            return try await reloadSession()
         }
         return source
     }
@@ -900,6 +1025,10 @@ final class PodcastLibrary {
             let updated = try await source.setFollow(old == nil, show: show)
             guard source === session else { return }
             subscriptions = updated
+            #if os(watchOS)
+            subscriptionsLoaded = true
+            cacheWatchShows()
+            #endif
             rebuildFeed()
         } catch {
             if generation == identityGeneration { message = AppLocalization.string("Couldn’t update your followed shows. Refresh the catalog and try again.") }
