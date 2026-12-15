@@ -60,7 +60,9 @@ final class PodcastPlayer {
     @ObservationIgnored private var failureObserver: NSKeyValueObservation?
     @ObservationIgnored private var transportObserver: NSKeyValueObservation?
     @ObservationIgnored private var playbackRequested = false
-    @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
+    @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
+    private var resumeAfterInterruption = false
+    var canPause: Bool { playing || resumeAfterInterruption }
     @ObservationIgnored private var lastSave: Double = 0
     private var publishingProgress = false
     private var nextResumePosition: Double?
@@ -107,11 +109,7 @@ final class PodcastPlayer {
         tick = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) {
             [weak self] _ in MainActor.assumeIsolated { self?.updateClock() }
         }
-        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
-            object: AVAudioSession.sharedInstance(), queue: .main) { [weak self] note in
-            guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-            MainActor.assumeIsolated { self?.pause() }
-        }
+        observeAudioSession()
         installCommands()
         library.finalPlayback = { [weak self] in
             guard let self, self.owner == self.libraryOwner,
@@ -130,6 +128,73 @@ final class PodcastPlayer {
         library.stopPlayback = { [weak self] in self?.closePlayer() }
         library.progressChanged = { [weak self] entry in self?.applyProgress(entry) }
         for entry in library.entries.values { applyProgress(entry) }
+    }
+
+    deinit {
+        for observer in audioObservers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    private func observeAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        func observe(_ name: Notification.Name, _ handle: @escaping @MainActor (PodcastPlayer, Notification) -> Void) {
+            audioObservers.append(NotificationCenter.default.addObserver(forName: name, object: session, queue: .main) {
+                [weak self] note in
+                MainActor.assumeIsolated { if let self { handle(self, note) } }
+            })
+        }
+
+        #if os(iOS)
+        // The output can disappear during a call, while our session is already inactive.
+        observe(AVAudioSession.routeChangeNotification) { player, note in
+            guard let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            if player.canPause || player.loading || player.playbackRequested { player.pause() }
+        }
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            observe(AVAudioSession.didBecomeInactiveNotification) { player, note in
+                guard let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext,
+                      context.source == .system else { return }
+                player.interrupt(mayResume: context.interruptionContext?.reason == .default)
+            }
+            observe(AVAudioSession.resumptionRecommendationNotification) { player, note in
+                let context = note.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
+                player.finishInterruption(shouldResume: context?.recommendation == .shouldResume)
+            }
+            return
+        }
+        #endif
+        #endif
+        observe(AVAudioSession.interruptionNotification) { player, note in
+            guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if type == AVAudioSession.InterruptionType.began.rawValue {
+                #if os(iOS)
+                let reason = note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt
+                player.interrupt(mayResume: reason == nil || reason == AVAudioSession.InterruptionReason.default.rawValue)
+                #else
+                player.pause()
+                #endif
+            } else if type == AVAudioSession.InterruptionType.ended.rawValue {
+                let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                player.finishInterruption(shouldResume: AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume))
+            }
+        }
+    }
+
+    private func interrupt(mayResume: Bool) {
+        // AVPlayer can report .paused before the session notification arrives.
+        let requested = playbackRequested || loading || resumeAfterInterruption
+        pause()
+        resumeAfterInterruption = mayResume && requested
+    }
+
+    private func finishInterruption(shouldResume: Bool) {
+        #if os(iOS)
+        checkSleepTimer()
+        #endif
+        guard resumeAfterInterruption else { return }
+        resumeAfterInterruption = false
+        if shouldResume { resume() }
     }
 
     func useAccount() {
@@ -398,7 +463,7 @@ final class PodcastPlayer {
     func checkSleepTimer() {
         guard sleepTimer.expired else { return }
         setSleepTimer(.off)
-        guard playing || loading || playbackRequested else { return }
+        guard canPause || loading || playbackRequested else { return }
         pause()
         // A pending end notification must not advance the queue after the deadline.
         clearItem()
@@ -501,6 +566,7 @@ final class PodcastPlayer {
         guard !library.unavailableIDs.contains(episode.id) else { message = LibraryError.removedResource.errorDescription; return }
         guard !episode.locked else { message = LibraryError.locked.errorDescription; return }
         guard current?.id != episode.id || !loading else { return }
+        if current?.id == episode.id && resumeAfterInterruption { pause(); return }
         expanded = false
         // Only a deliberate selection starts over after a removal. Transport callbacks,
         // stream retries and ordinary pauses cannot resurrect the deleted session.
@@ -715,6 +781,7 @@ final class PodcastPlayer {
     }
 
     private func clearItem() {
+        resumeAfterInterruption = false
         samplePlay()
         playbackRequested = false
         pendingSeekPosition = nil
@@ -736,11 +803,12 @@ final class PodcastPlayer {
     }
 
     func toggle() {
-        if playing || loading { pause() } else { resume() }
+        if canPause || loading { pause() } else { resume() }
     }
 
     private func resume() {
         guard let current, !loading, !playing else { return }
+        resumeAfterInterruption = false
         #if os(iOS)
         checkSleepTimer()
         #endif
@@ -752,7 +820,6 @@ final class PodcastPlayer {
             #endif
             return
         }
-        #if os(watchOS)
         loading = true
         loadTask = Task {
             do {
@@ -763,12 +830,13 @@ final class PodcastPlayer {
             } catch {
                 guard !Task.isCancelled else { return }
                 loading = false
+                #if os(watchOS)
                 message = AppLocalization.string("Check the audio output on your watch and try again.")
+                #else
+                message = AppLocalization.string("Couldn’t start this episode. Try again.")
+                #endif
             }
         }
-        #else
-        playCurrentItem()
-        #endif
     }
 
     @discardableResult
@@ -784,7 +852,9 @@ final class PodcastPlayer {
                 try session.setPrefersInterruptionOnRouteDisconnect(true)
                 guard try await session.activate(options: []) else { throw LibraryError.noAudio }
                 #else
-                try session.setCategory(.playback, mode: .spokenAudio)
+                // Allow navigation prompts to duck playback like music.
+                try session.setCategory(.playback, mode: .default)
+                try session.setPrefersInterruptionOnRouteDisconnect(true)
                 #if compiler(>=6.4)
                 if #available(iOS 27, *) {
                     guard try await session.activate(options: []) else { throw LibraryError.noAudio }
@@ -831,6 +901,7 @@ final class PodcastPlayer {
     }
 
     private func pause() {
+        resumeAfterInterruption = false
         let wasPlaying = playing
         samplePlay()
         if loading && !playbackRequested { clearItem() }

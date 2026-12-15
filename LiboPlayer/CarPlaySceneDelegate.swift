@@ -547,7 +547,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guard let selected = rows.first(where: { $0.id == id }) else { return }
         let episode = library.session.isAvailable ? library.session.withCurrentAccess(selected) : selected
         guard !episode.locked else { return }
-        if player.current?.id != id || (!player.playing && !player.loading) {
+        if player.current?.id != id || (!player.canPause && !player.loading) {
             player.toggle(episode, from: shelf.source, following: player.candidates(after: episode, from: shelf.source, in: rows))
         }
         push(CPNowPlayingTemplate.shared)

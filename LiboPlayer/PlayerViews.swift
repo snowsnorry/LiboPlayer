@@ -33,8 +33,8 @@ struct MiniPlayer: View {
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityHint("Open player")
                 Button { player.toggle() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel(player.playing ? Text("Pause") : Text("Play"))
+                    Image(systemName: player.canPause ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel(player.canPause ? Text("Pause") : Text("Play"))
                     .disabled(player.loading)
                 if !inline {
                     Button { player.seek(player.position + 30) } label: {
@@ -172,7 +172,7 @@ struct PlayerSheet: View {
                     Group {
                         if player.loading {
                             ProgressView().accessibilityLabel("Loading audio…")
-                        } else if player.playing {
+                        } else if player.canPause {
                             Label("Pause", systemImage: "pause.fill")
                         } else if player.isAtEnd {
                             Label("Replay", systemImage: "arrow.clockwise")
@@ -342,10 +342,10 @@ struct PadMiniPlayer: View {
             Button { player.toggle() } label: {
                 Group {
                     if player.loading { ProgressView() }
-                    else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title) }
+                    else { Image(systemName: player.canPause ? "pause.fill" : "play.fill").font(.title) }
                 }.frame(width: 44, height: 44)
             }
-            .accessibilityLabel(player.playing ? Text("Pause") : Text("Play"))
+            .accessibilityLabel(player.canPause ? Text("Pause") : Text("Play"))
             Button { player.seek(player.position + 30) } label: {
                 Image(systemName: "goforward.30").frame(width: 44, height: 44)
             }

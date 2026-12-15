@@ -527,7 +527,7 @@ struct EpisodePlaybackButton: View {
 
     var body: some View {
         let isCurrent = player.current?.id == episode.id
-        let playing = isCurrent && player.playing
+        let playing = isCurrent && player.canPause
         let loading = isCurrent && player.loading
         let position = player.playbackPosition(for: episode)
         let replay = player.isFinished(episode) && position == 0
