@@ -81,8 +81,10 @@ struct PlayerQueueList: View {
             }
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .swipeActions {
-                Button("Remove", role: .destructive) { player.remove(episode, from: section) }
-                    .tint(.red)
+                Button("Remove from Queue", systemImage: "text.badge.xmark", role: .destructive) {
+                    player.remove(episode, from: section)
+                }
+                .labelStyle(.iconOnly).tint(.red)
             }
             .accessibilityActions {
                 if let index = episodes.firstIndex(where: { $0.id == episode.id }) {

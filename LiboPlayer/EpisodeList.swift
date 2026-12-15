@@ -254,8 +254,12 @@ struct EpisodeListRow: View {
         .contextMenu { episodeActions }
         .swipeActions(edge: .leading) {
             EpisodePlayedButton(episode: episode).labelStyle(.iconOnly).tint(.purple)
-            PlayNextAction(episode: episode)
-                .labelStyle(.iconOnly).tint(Color(red: 0.72, green: 0.49, blue: 0.02))
+            if player.queue.manual.contains(where: { $0.id == episode.id }) {
+                RemoveFromQueueAction(episode: episode).labelStyle(.iconOnly).tint(.red)
+            } else {
+                PlayNextAction(episode: episode)
+                    .labelStyle(.iconOnly).tint(Color(red: 0.72, green: 0.49, blue: 0.02))
+            }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             EpisodeDownloadButton(episode: episode).labelStyle(.iconOnly)
@@ -628,6 +632,17 @@ private struct PlayNextAction: View {
     }
 }
 
+private struct RemoveFromQueueAction: View {
+    @Environment(PodcastPlayer.self) private var player
+    let episode: Episode
+
+    var body: some View {
+        Button("Remove from Queue", systemImage: "text.badge.xmark") {
+            player.remove(episode, from: .manual)
+        }
+    }
+}
+
 struct QueueMenuActions: View {
     @Environment(PodcastPlayer.self) private var player
     let episode: Episode
@@ -636,9 +651,7 @@ struct QueueMenuActions: View {
         if !episode.locked, player.current?.id != episode.id {
             PlayNextAction(episode: episode)
             if player.queue.manual.contains(where: { $0.id == episode.id }) {
-                Button("Remove from Queue", systemImage: "minus.circle") {
-                    player.remove(episode, from: .manual)
-                }
+                RemoveFromQueueAction(episode: episode)
             } else if !player.queue.manual.isEmpty {
                 Button("Add to Queue", systemImage: "text.append") {
                     player.enqueue(episode, first: false)
