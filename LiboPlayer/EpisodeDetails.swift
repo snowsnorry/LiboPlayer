@@ -90,27 +90,21 @@ struct EpisodeDetails: View {
 private struct EpisodeSummary: View {
     let summary: AttributedString
     @State private var expanded = false
-    private static let toggle = URL(string: "liboplayer:toggle-description")!
-
-    private var displayed: AttributedString {
-        guard let end = summary.characters.firstIndex(where: \.isNewline) else { return summary }
-        var text = expanded ? summary : AttributedString(summary[..<end])
-        var link = AttributedString(expanded ? AppLocalization.string("Show less") : AppLocalization.string("More"))
-        link.link = Self.toggle
-        text.append(AttributedString(" "))
-        text.append(link)
-        return text
-    }
 
     var body: some View {
-        Text(displayed)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
-            .environment(\.openURL, OpenURLAction { url in
-                guard url == Self.toggle else { return .systemAction }
-                expanded.toggle()
-                return .handled
-            })
+        let firstLine = summary.characters.firstIndex(where: \.isNewline).map { AttributedString(summary[..<$0]) }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(expanded ? summary : (firstLine ?? summary))
+                .textSelection(.enabled)
+            if firstLine != nil {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    expanded ? Text("Show less") : Text("More")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

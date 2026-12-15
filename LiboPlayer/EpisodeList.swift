@@ -142,19 +142,6 @@ private struct ShowHeader: View {
     }
 }
 
-struct EpisodeSearchActions: View {
-    let search: CatalogSearchSession
-    @Binding var hidesPlayed: Bool
-    var canSearch = true
-
-    var body: some View {
-        if canSearch && !search.isPresented {
-            CatalogSearchButton(prompt: "Search episode titles") { search.open() }
-        }
-        EpisodeFilterMenu(hidesPlayed: $hidesPlayed)
-    }
-}
-
 struct HidePlayedButton: View {
     @Binding var hidesPlayed: Bool
 

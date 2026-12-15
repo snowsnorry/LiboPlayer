@@ -484,8 +484,12 @@ private struct ShowScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShowFollowButton(show: show)
                     .labelStyle(.iconOnly)
-                EpisodeSearchActions(search: search, hidesPlayed: $episodeQuery.hidesPlayed, canSearch: library.episodes[show.id] != nil)
+                if library.episodes[show.id] != nil && !search.isPresented {
+                    CatalogSearchButton(prompt: "Search episode titles") { search.open() }
+                }
                 Menu {
+                    HidePlayedButton(hidesPlayed: $episodeQuery.hidesPlayed)
+                    Divider()
                     ShareLink(item: StudioSite.home.appending(queryItems: [URLQueryItem(name: "start", value: "feed_\(show.id)")])) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
